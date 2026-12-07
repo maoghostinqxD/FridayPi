@@ -1,0 +1,11 @@
+.venv/
+.vs/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+memory.json
+facts.json
+protocols/
+data/
+vosk-model-*/

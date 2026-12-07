@@ -1,0 +1,545 @@
+"""Команды Friday: ютуб, блокнот, проводник, время, дата, погода,
+протокол, «спроси» и «забудь контекст»."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+from audio import normalize
+from config import Config
+from memory import FactStore, Memory
+from numerals import parse_duration, parse_number, plural
+from protocols import ProtocolRecorder
+from timers import TimerManager, format_duration, parse_alarm_time
+from volume import VolumeController
+
+logger = logging.getLogger(__name__)
+
+MONTHS_GENITIVE = (
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+)
+
+WEEKDAYS = (
+    "понедельник",
+    "вторник",
+    "среда",
+    "четверг",
+    "пятница",
+    "суббота",
+    "воскресенье",
+)
+
+WEATHER_TEMPLATE = "%l: %c, %t, ощущается как %f, ветер %w"
+
+SITES = {
+    "ютуб": "https://www.youtube.com",
+    "ютьюб": "https://www.youtube.com",
+    "youtube": "https://www.youtube.com",
+    "вк": "https://vk.com",
+    "вконтакте": "https://vk.com",
+    "телеграм": "https://web.telegram.org",
+    "telegram": "https://web.telegram.org",
+    "гитхаб": "https://github.com",
+    "github": "https://github.com",
+    "гугл": "https://www.google.com",
+    "google": "https://www.google.com",
+    "яндекс": "https://ya.ru",
+    "yandex": "https://ya.ru",
+    "википедия": "https://ru.wikipedia.org",
+    "wikipedia": "https://ru.wikipedia.org",
+    "почта": "https://mail.ru",
+}
+
+PROGRAMS = {
+    "проводник": "explorer",
+    "файлы": "explorer",
+    "папка": "explorer",
+    "папку": "explorer",
+    "блокнот": "notepad",
+    "заметки": "notepad",
+    "калькулятор": "calculator",
+    "браузер": "browser",
+}
+
+_OPEN_FILLERS = {
+    "сайт",
+    "сайта",
+    "страницу",
+    "страница",
+    "программу",
+    "программа",
+    "приложение",
+}
+
+
+def format_time(moment: datetime) -> str:
+    return (
+        f"Сейчас {moment.hour} "
+        f"{plural(moment.hour, 'час', 'часа', 'часов')} "
+        f"{moment.minute} "
+        f"{plural(moment.minute, 'минута', 'минуты', 'минут')}."
+    )
+
+
+def format_date(moment: datetime) -> str:
+    return (
+        f"Сегодня {WEEKDAYS[moment.weekday()]}, {moment.day} "
+        f"{MONTHS_GENITIVE[moment.month - 1]} {moment.year} года."
+    )
+
+
+def open_path(path: Path) -> None:
+    """Открывает файл/папку средствами ОС (без собственного GUI)."""
+    path = Path(path)
+    if sys.platform.startswith("win"):
+        if path.is_dir():
+            subprocess.Popen(["explorer", str(path)])
+        else:
+            subprocess.Popen(["notepad", str(path)])
+    else:
+        subprocess.Popen(
+            ["xdg-open", str(path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+def _http_get(url: str, timeout: float = 10.0) -> str:
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        return response.read().decode("utf-8", errors="replace")
+
+
+def _spawn_first(candidates: list[str]) -> bool:
+    """Запускает первую найденную программу из списка."""
+    for candidate in candidates:
+        binary = shutil.which(candidate)
+        if binary:
+            subprocess.Popen(
+                [binary],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return True
+    return False
+
+
+def open_program(kind: str, config: Config) -> bool:
+    """Запускает известную программу. True, если получилось."""
+    if kind == "explorer":
+        open_path(config.project_dir)
+        return True
+    if kind == "notepad":
+        config.notes_file.parent.mkdir(parents=True, exist_ok=True)
+        config.notes_file.touch(exist_ok=True)
+        open_path(config.notes_file)
+        return True
+    if kind == "browser":
+        return bool(webbrowser.open("https://www.google.com"))
+    if kind == "calculator":
+        candidates = (
+            ["calc"]
+            if sys.platform.startswith("win")
+            else ["gnome-calculator", "galculator", "kcalc"]
+        )
+        return _spawn_first(candidates)
+    return False
+
+
+@dataclass
+class CommandResult:
+    """Результат разбора команды.
+
+    handled=False — команда не распознана (можно спросить ИИ).
+    ai_query    — текст, который нужно отправить в ИИ.
+    spoken      — готовая фраза для озвучки.
+    """
+
+    handled: bool = False
+    spoken: str | None = None
+    ai_query: str | None = None
+
+
+class CommandRouter:
+    def __init__(
+        self,
+        config: Config,
+        memory: Memory,
+        protocols: ProtocolRecorder,
+        url_opener: Callable[[str], object] = webbrowser.open,
+        path_opener: Callable[[Path], object] = open_path,
+        now: Callable[[], datetime] = datetime.now,
+        http_get: Callable[[str], str] = _http_get,
+        app_opener: Callable[[str], bool] | None = None,
+        ai_resolver: Callable[[str], str | None] | None = None,
+        volume: VolumeController | None = None,
+        timers: TimerManager | None = None,
+        facts: FactStore | None = None,
+    ) -> None:
+        self.config = config
+        self.memory = memory
+        self.protocols = protocols
+        self.url_opener = url_opener
+        self.path_opener = path_opener
+        self.now = now
+        self.http_get = http_get
+        self.app_opener = app_opener or (
+            lambda kind: open_program(kind, config)
+        )
+        self.ai_resolver = ai_resolver
+        self.volume = volume or VolumeController(config)
+        self.timers = timers
+        self.facts = facts
+
+    @staticmethod
+    def _starts_with(text: str, phrases: tuple[str, ...]) -> bool:
+        return any(text == phrase or text.startswith(phrase + " ") for phrase in phrases)
+
+    def handle(self, text: str) -> CommandResult:
+        raw = (text or "").strip()
+        clean = normalize(raw)
+        if not clean:
+            return CommandResult()
+        words = clean.split()
+        first = words[0]
+
+        if first in {"стоп", "остановись"}:
+            return CommandResult(True, "Хорошо.")
+
+        volume_result = self._handle_volume(words)
+        if volume_result is not None:
+            return volume_result
+
+        timers_result = self._handle_timers(clean, words)
+        if timers_result is not None:
+            return timers_result
+
+        facts_result = self._handle_facts(raw, words)
+        if facts_result is not None:
+            return facts_result
+
+        if first in {
+            "открой",
+            "откройте",
+            "запусти",
+            "запустите",
+            "включи",
+            "включите",
+            "open",
+            "start",
+            "launch",
+        }:
+            parts = raw.split(maxsplit=1)
+            target = self._strip_fillers(parts[1] if len(parts) > 1 else "")
+            if not target:
+                return CommandResult(True, "Что открыть?")
+            return self._open_target(target)
+
+        if self._starts_with(clean, ("время", "сколько времени", "который час")):
+            return CommandResult(True, format_time(self.now()))
+
+        if self._starts_with(
+            clean, ("дата", "какое сегодня число", "какой сегодня день")
+        ):
+            return CommandResult(True, format_date(self.now()))
+
+        if first in {"ютуб", "ютьюб", "youtube"}:
+            query = " ".join(words[1:])
+            url = "https://www.youtube.com"
+            if query:
+                url += "/results?search_query=" + urllib.parse.quote_plus(query)
+            self.url_opener(url)
+            suffix = f" по запросу «{query}»" if query else ""
+            return CommandResult(True, f"Открываю YouTube{suffix}.")
+
+        if first in {"блокнот", "заметки", "note"}:
+            self.config.notes_file.parent.mkdir(parents=True, exist_ok=True)
+            self.config.notes_file.touch(exist_ok=True)
+            self.path_opener(self.config.notes_file)
+            return CommandResult(True, "Открываю блокнот.")
+
+        if first in {"проводник", "папка", "файлы", "explorer"}:
+            self.path_opener(self.config.project_dir)
+            return CommandResult(True, "Открываю проводник.")
+
+        if first in {"погода", "weather"}:
+            city = " ".join(words[1:]) or self.config.weather_city
+            return CommandResult(True, self._weather(city))
+
+        if first in {"протокол", "protocol"}:
+            active, path = self.protocols.toggle()
+            name = path.name if path else ""
+            if active:
+                return CommandResult(True, f"Протокол включён: {name}.")
+            return CommandResult(True, f"Протокол выключен: {name}.")
+
+        if self._starts_with(
+            clean,
+            (
+                "забудь контекст",
+                "забудь все",
+                "забудь всё",
+                "очисти память",
+                "очисти контекст",
+            ),
+        ):
+            self.memory.clear()
+            return CommandResult(True, "Контекст забыт.")
+
+        if first in {"спроси", "вопрос"}:
+            query = " ".join(words[1:]).strip()
+            if not query:
+                return CommandResult(True, "Что спросить?")
+            return CommandResult(True, ai_query=query)
+
+        return CommandResult()
+
+    @staticmethod
+    def _strip_fillers(text: str) -> str:
+        words = text.split()
+        while words and normalize(words[0]) in _OPEN_FILLERS:
+            words.pop(0)
+        return " ".join(words).strip()
+
+    def _open_target(self, target: str) -> CommandResult:
+        norm = normalize(target)
+        if not norm:
+            return CommandResult(True, "Что открыть?")
+        site = SITES.get(norm)
+        if site:
+            self.url_opener(site)
+            return CommandResult(True, f"Открываю {target}.")
+        program = PROGRAMS.get(norm)
+        if program:
+            if self.app_opener(program):
+                return CommandResult(True, f"Запускаю {target}.")
+            return CommandResult(True, f"Не нашёл программу «{target}».")
+        url = self._as_url(target)
+        if url:
+            self.url_opener(url)
+            return CommandResult(True, f"Открываю {url}.")
+        if self.ai_resolver is not None:
+            try:
+                resolved = self.ai_resolver(target)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("ИИ не смог определить сайт: %s", exc)
+                return CommandResult(
+                    True, "Не получилось спросить ИИ, какой это сайт."
+                )
+            if resolved and resolved.startswith(("http://", "https://")):
+                self.url_opener(resolved)
+                return CommandResult(True, f"Открываю {resolved}.")
+        return CommandResult(
+            True,
+            f"Не знаю, что открыть: «{target}». Скажите, например, «открой ютуб».",
+        )
+
+    @staticmethod
+    def _as_url(target: str) -> str | None:
+        text = target.strip().strip("«»\"'")
+        if text.startswith(("http://", "https://")):
+            return text
+        if "." in text and " " not in text:
+            return "https://" + text
+        return None
+
+    def _handle_facts(
+        self, raw: str, words: list[str]
+    ) -> CommandResult | None:
+        if self.facts is None:
+            return None
+        if words[0] in {"запомни", "запомнить"}:
+            parts = raw.split(maxsplit=1)
+            fact = parts[1].strip(" ,.!") if len(parts) > 1 else ""
+            if fact.startswith("что "):
+                fact = fact[4:].strip()
+            if not fact:
+                return CommandResult(True, "Что запомнить?")
+            self.facts.add(fact)
+            return CommandResult(True, "Запомнила.")
+        if "помнишь" in words or ("знаешь" in words and "мне" in words):
+            facts = self.facts.all()
+            if not facts:
+                return CommandResult(True, "Пока ничего не помню.")
+            return CommandResult(True, "Помню: " + "; ".join(facts) + ".")
+        if "забудь" in words and "факты" in words:
+            self.facts.clear()
+            return CommandResult(True, "Забыла все факты.")
+        return None
+
+    def _handle_volume(self, words: list[str]) -> CommandResult | None:
+        if "громче" in words:
+            level = self.volume.change(10)
+            return CommandResult(
+                True,
+                f"Громкость: {level}%."
+                if level is not None
+                else "Не смог изменить громкость.",
+            )
+        if "тише" in words:
+            level = self.volume.change(-10)
+            return CommandResult(
+                True,
+                f"Громкость: {level}%."
+                if level is not None
+                else "Не смог изменить громкость.",
+            )
+        if "громкость" in words or "volume" in words:
+            rest = [
+                word
+                for word in words
+                if word
+                not in {
+                    "громкость",
+                    "volume",
+                    "какая",
+                    "какой",
+                    "сейчас",
+                    "на",
+                }
+            ]
+            value = parse_number(rest) if rest else None
+            if value is None:
+                current = self.volume.get()
+                return CommandResult(
+                    True,
+                    f"Громкость: {current}%."
+                    if current is not None
+                    else "Не знаю текущую громкость.",
+                )
+            value = max(0, min(100, value))
+            return CommandResult(
+                True,
+                f"Громкость: {value}%."
+                if self.volume.set(value)
+                else "Не смог изменить громкость.",
+            )
+        if "звук" in words:
+            if any(
+                word in words
+                for word in {"выключи", "отключи", "убери", "mute"}
+            ):
+                return CommandResult(
+                    True,
+                    "Звук выключен."
+                    if self.volume.mute(True)
+                    else "Не смог выключить звук.",
+                )
+            if any(word in words for word in {"включи", "верни", "unmute"}):
+                return CommandResult(
+                    True,
+                    "Звук включён."
+                    if self.volume.mute(False)
+                    else "Не смог включить звук.",
+                )
+        return None
+
+    def _handle_timers(
+        self, clean: str, words: list[str]
+    ) -> CommandResult | None:
+        if not any(
+            word.startswith(("таймер", "будильник")) for word in words
+        ):
+            return None
+        if self.timers is None:
+            return CommandResult(True, "Таймеры сейчас недоступны.")
+        is_alarm = any(word.startswith("будильник") for word in words)
+        kind = "alarm" if is_alarm else "timer"
+        name = "будильник" if is_alarm else "таймер"
+
+        if any(
+            word in words
+            for word in {"отмени", "отменить", "убери", "удали", "выключи"}
+        ):
+            count = self.timers.cancel_all(kind)
+            if count:
+                return CommandResult(True, f"Отменила {name}: {count}.")
+            return CommandResult(True, f"Нет активных: {name}.")
+
+        if (
+            any(word in words for word in {"какие", "список", "покажи"})
+            or len(words) == 1
+        ):
+            return self._list_timers(kind)
+
+        if is_alarm:
+            due = parse_alarm_time(clean, self.now())
+            if due is None:
+                return CommandResult(
+                    True, "Не поняла время. Скажите: «будильник на 7:30»."
+                )
+            repeat = "каждый" in words and "день" in words
+            item = self.timers.add_alarm(due, repeat_daily=repeat)
+            suffix = " каждый день" if repeat else ""
+            return CommandResult(
+                True, f"Будильник на {item.due:%H:%M}{suffix}."
+            )
+
+        seconds = parse_duration(clean)
+        if seconds is None:
+            return self._list_timers(kind)
+        self.timers.add_timer(seconds)
+        return CommandResult(
+            True, f"Таймер поставлен: {format_duration(seconds)}."
+        )
+
+    def _list_timers(self, kind: str) -> CommandResult:
+        items = self.timers.list(kind) if self.timers else []
+        if not items:
+            return CommandResult(
+                True,
+                "Нет активных таймеров."
+                if kind == "timer"
+                else "Нет активных будильников.",
+            )
+        parts = []
+        for item in items:
+            if item.kind == "alarm":
+                suffix = " каждый день" if item.repeat_daily else ""
+                parts.append(f"{item.id}: {item.due:%H:%M}{suffix}")
+            else:
+                left = max(
+                    0, int((item.due - self.now()).total_seconds())
+                )
+                parts.append(f"{item.id}: через {format_duration(left)}")
+        title = "Таймеры" if kind == "timer" else "Будильники"
+        return CommandResult(True, f"{title}: " + "; ".join(parts) + ".")
+
+    @staticmethod
+    def weather_url(city: str) -> str:
+        query = urllib.parse.urlencode(
+            {"format": WEATHER_TEMPLATE, "lang": "ru"}
+        )
+        return f"https://wttr.in/{urllib.parse.quote(city, safe='')}?{query}"
+
+    def _weather(self, city: str) -> str:
+        try:
+            raw = self.http_get(self.weather_url(city))
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            logger.warning("Погода недоступна: %s", exc)
+            return "Не удалось узнать погоду."
+        report = " ".join(raw.split())
+        if not report:
+            return "Сервис погоды ничего не ответил."
+        return f"Погода: {report}"

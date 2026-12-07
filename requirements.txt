@@ -1,0 +1,4 @@
+# Рабочие зависимости Friday (Raspberry Pi и ПК).
+vosk==0.3.45
+sounddevice==0.5.1
+rich>=13.0
