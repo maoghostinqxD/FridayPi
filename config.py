@@ -84,9 +84,9 @@ class Config:
     ollama_model: str = "qwen2.5:7b"
     ai_timeout: float = 60.0
     ai_keep_alive: str = "24h"
-    ai_num_predict: int = 120
+    ai_num_predict: int = 80
     ai_temperature: float = 0.4
-    ai_context_messages: int = 12
+    ai_context_messages: int = 8
 
     memory_limit: int = 40
     follow_up_seconds: int = 8
@@ -126,9 +126,9 @@ def load_config() -> Config:
         ollama_model=os.environ.get("FRIDAY_OLLAMA_MODEL", "qwen2.5:7b"),
         ai_timeout=_env_float("FRIDAY_AI_TIMEOUT", 60.0),
         ai_keep_alive=os.environ.get("FRIDAY_AI_KEEP_ALIVE", "24h"),
-        ai_num_predict=_env_int("FRIDAY_AI_NUM_PREDICT", 120),
+        ai_num_predict=_env_int("FRIDAY_AI_NUM_PREDICT", 80),
         ai_temperature=_env_float("FRIDAY_AI_TEMPERATURE", 0.7),
-        ai_context_messages=_env_int("FRIDAY_AI_CONTEXT_MESSAGES", 12),
+        ai_context_messages=_env_int("FRIDAY_AI_CONTEXT_MESSAGES", 8),
         memory_limit=_env_int("FRIDAY_MEMORY_LIMIT", 40),
         follow_up_seconds=_env_int("FRIDAY_FOLLOW_UP_SECONDS", 8),
         weather_city=os.environ.get("FRIDAY_WEATHER_CITY", "Moscow"),

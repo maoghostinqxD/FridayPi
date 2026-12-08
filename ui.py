@@ -1,6 +1,6 @@
 """Консольный UI Friday в стиле neofetch/Arch: логотип слева, информация справа.
 
-Вся тема — один голубой цвет (ACCENT): рамки, логотип, подписи, подсказки.
+Голубым остаётся только круг логотипа; текст, рамки и подсказки — серые.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from logo import circle_text
 from tts import TTS
 
 ACCENT = "cyan"
+MUTED = "grey62"
 
 
 def ensure_wake_word(text: str, stem: str = "пятниц") -> str:
@@ -59,23 +60,23 @@ class FridayUI:
 
     def _header(self, phase: float = 0.0, subtitle: str = "консольный режим") -> Panel:
         logo = Text(circle_text(phase=phase), style=f"bold {ACCENT}")
-        info = Text(style=ACCENT)
-        info.append("FRIDAY\n", style=f"bold {ACCENT}")
-        info.append("голосовой ассистент\n", style=f"dim {ACCENT}")
-        info.append("ОС: ", style=f"bold {ACCENT}")
+        info = Text(style=MUTED)
+        info.append("FRIDAY\n", style=f"bold {MUTED}")
+        info.append("голосовой ассистент\n", style=f"dim {MUTED}")
+        info.append("ОС: ", style=f"bold {MUTED}")
         info.append(
             "Windows\n"
             if sys.platform.startswith("win")
             else "Linux / Raspberry Pi\n"
         )
-        info.append("ГОЛОС: ", style=f"bold {ACCENT}")
+        info.append("ГОЛОС: ", style=f"bold {MUTED}")
         info.append(self._voice_name + "\n")
-        info.append("ИИ: ", style=f"bold {ACCENT}")
+        info.append("ИИ: ", style=f"bold {MUTED}")
         if self.config.ai_enabled:
             info.append(f"{self.config.ollama_model} @ {self.config.ollama_url}\n")
         else:
-            info.append("выключен\n", style=f"dim {ACCENT}")
-        info.append("ПАМЯТЬ: ", style=f"bold {ACCENT}")
+            info.append("выключен\n", style=f"dim {MUTED}")
+        info.append("ПАМЯТЬ: ", style=f"bold {MUTED}")
         info.append(self.config.memory_file.name)
 
         grid = Table.grid(padding=(0, 2))
@@ -83,15 +84,15 @@ class FridayUI:
         return Panel(
             grid,
             box=box.ROUNDED,
-            border_style=ACCENT,
-            title=f"[bold {ACCENT}]Friday[/]",
-            subtitle=f"[dim {ACCENT}]{subtitle}[/]",
+            border_style=MUTED,
+            title=f"[bold {MUTED}]Friday[/]",
+            subtitle=f"[dim {MUTED}]{subtitle}[/]",
         )
 
     def _status(self, phase: float, label: str) -> Table:
         mini = Text(circle_text(radius=4, phase=phase), style=ACCENT)
         dots = "." * (int(phase * 1.5) % 4)
-        text = Text(f"{label}{dots}", style=f"bold {ACCENT}")
+        text = Text(f"{label}{dots}", style=f"bold {MUTED}")
         grid = Table.grid(padding=(0, 2))
         grid.add_row(mini, text)
         return grid
@@ -139,38 +140,38 @@ class FridayUI:
         self.console.print(self._header(0, subtitle=subtitle))
         if voice:
             self.console.print(
-                f"[{ACCENT}]Скажите «Пятница, ...». «Стоп» или «Пятница, стоп» "
+                f"[{MUTED}]Скажите «Пятница, ...». «Стоп» или «Пятница, стоп» "
                 f"прерывает речь. Ctrl+C — выход.[/]\n"
             )
         else:
             self.console.print(
-                f"[{ACCENT}]Команды: время, дата, погода Москва, ютуб котики, "
+                f"[{MUTED}]Команды: время, дата, погода Москва, ютуб котики, "
                 f"открой ютуб, запусти калькулятор, блокнот, проводник, "
                 f"протокол, спроси ..., забудь контекст.[/]\n"
-                f"[{ACCENT}]Wake word можно не писать. Выход: exit[/]\n"
+                f"[{MUTED}]Wake word можно не писать. Выход: exit[/]\n"
             )
 
     def heard(self, text: str) -> None:
-        line = Text("Вы (голос): ", style=f"bold {ACCENT}")
-        line.append(text, style=ACCENT)
+        line = Text("Вы (голос): ", style=f"bold {MUTED}")
+        line.append(text, style=MUTED)
         self.console.print(line)
 
     def answer(self, text: str) -> None:
         self.console.print(
             Panel(
-                Text(text, style=ACCENT),
+                Text(text, style=MUTED),
                 box=box.ROUNDED,
-                border_style=ACCENT,
-                title=f"[{ACCENT}]Friday[/]",
+                border_style=MUTED,
+                title=f"[{MUTED}]Friday[/]",
                 title_align="left",
             )
         )
 
     def status(self, text: str) -> None:
-        self.console.print(Text(text, style=f"dim {ACCENT}"))
+        self.console.print(Text(text, style=f"dim {MUTED}"))
 
     def notify_timer(self, message: str) -> None:
-        self.console.print(Text(f"⏰ {message}", style=f"bold {ACCENT}"))
+        self.console.print(Text(f"⏰ {message}", style=f"bold {MUTED}"))
 
     def run(self) -> None:
         if self.console.is_terminal:
@@ -180,15 +181,15 @@ class FridayUI:
         self.assistant.timer_notifier = self.notify_timer
         while True:
             try:
-                line = self.console.input(f"[bold {ACCENT}]Вы > [/]")
+                line = self.console.input(f"[bold {MUTED}]Вы > [/]")
             except (EOFError, KeyboardInterrupt):
-                self.console.print(f"\n[{ACCENT}]Пока.[/]")
+                self.console.print(f"\n[{MUTED}]Пока.[/]")
                 return
             line = line.strip()
             if not line:
                 continue
             if line.lower() in {"exit", "quit", "выход"}:
-                self.console.print(f"[{ACCENT}]Пока.[/]")
+                self.console.print(f"[{MUTED}]Пока.[/]")
                 return
 
             phrase = ensure_wake_word(line, self.config.wake_word_stem)
@@ -197,8 +198,8 @@ class FridayUI:
             except Exception as exc:  # noqa: BLE001
                 self.console.print(
                     Panel(
-                        Text(f"Ошибка: {exc}", style=ACCENT),
-                        border_style=ACCENT,
+                        Text(f"Ошибка: {exc}", style=MUTED),
+                        border_style=MUTED,
                     )
                 )
                 continue
