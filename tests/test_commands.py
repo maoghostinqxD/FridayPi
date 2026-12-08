@@ -422,3 +422,45 @@ def test_plain_stop_is_not_music(config, opened) -> None:
     result = make_router(config, opened, music=music).handle("стоп")
     assert music.calls == []
     assert result.handled and result.spoken is None
+
+
+def test_music_video_search(config, opened) -> None:
+    music = FakeMusic()
+    result = make_router(config, opened, music=music).handle(
+        "включи видео я в зоопарке"
+    )
+    assert result.handled
+    assert opened[-1].startswith("https://www.youtube.com/results?search_query=")
+    assert music.calls == []
+
+
+def test_music_song_search(config, opened) -> None:
+    music = FakeMusic()
+    result = make_router(config, opened, music=music).handle(
+        "включи песню блэк ин бэк"
+    )
+    assert result.handled
+    assert opened[-1].startswith("https://soundcloud.com/search?q=")
+    assert music.calls == []
+
+
+def test_music_generic_search(config, opened) -> None:
+    music = FakeMusic()
+    make_router(config, opened, music=music).handle("включи блэк ин бэк")
+    assert "soundcloud.com/search" in opened[-1]
+    assert music.calls == []
+
+
+def test_music_known_site_not_hijacked(config, opened) -> None:
+    music = FakeMusic()
+    make_router(config, opened, music=music).handle("включи ютуб")
+    assert opened[-1] == "https://www.youtube.com"
+    assert music.calls == []
+
+
+def test_music_local_and_radio(config, opened) -> None:
+    music = FakeMusic()
+    router = make_router(config, opened, music=music)
+    router.handle("включи музыку")
+    router.handle("включи радио")
+    assert music.calls == ["music", "radio"]

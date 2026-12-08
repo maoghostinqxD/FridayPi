@@ -84,3 +84,11 @@ def test_stop(config) -> None:
     player._process = process
     assert player.stop() == "Выключаю музыку."
     assert process.terminated
+
+
+def test_search_urls() -> None:
+    from music import soundcloud_search_url, youtube_search_url
+
+    youtube = youtube_search_url("я в зоопарке")
+    assert youtube.startswith("https://www.youtube.com/results?search_query=")
+    assert "soundcloud.com/search?q=" in soundcloud_search_url("black")

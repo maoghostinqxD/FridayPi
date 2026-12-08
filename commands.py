@@ -20,7 +20,7 @@ from audio import normalize
 from config import Config
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
-from music import MusicPlayer
+from music import MusicPlayer, soundcloud_search_url, youtube_search_url
 from numerals import parse_duration, parse_number, plural
 from protocols import ProtocolRecorder
 from timers import TimerManager, format_duration, parse_alarm_time
@@ -121,6 +121,18 @@ _CONTEXT_WORDS = {
     "ей",
     "ему",
 }
+
+_MUSIC_RESERVED = (
+    "таймер",
+    "будильник",
+    "громкость",
+    "звук",
+    "протокол",
+    "погод",
+    "врем",
+    "дат",
+    "стоп",
+)
 
 
 def format_time(moment: datetime) -> str:
@@ -407,7 +419,11 @@ class CommandRouter:
         return None
 
     def _handle_music(self, words: list[str]) -> CommandResult | None:
-        keywords = ("музык", "радио", "трек", "песн", "плеер")
+        music_words = ("музык", "песн", "трек", "плеер")
+        video_words = ("видео", "клип", "видос")
+        has_music = any(word.startswith(music_words) for word in words)
+        has_video = any(word.startswith(video_words) for word in words)
+        has_radio = any(word.startswith("радио") for word in words)
         actions = {
             "пауза",
             "паузу",
@@ -418,26 +434,95 @@ class CommandRouter:
             "следующий",
             "дальше",
         }
-        if not any(word.startswith(keywords) for word in words) and not any(
-            word in actions for word in words
-        ):
+        has_action = any(word in actions for word in words)
+        generic = words[0] in {"включи", "поставь"} and len(words) > 1
+
+        if not (has_music or has_video or has_radio or has_action or generic):
             return None
-        if any(
-            word in words for word in {"выключи", "останови", "стоп", "хватит"}
-        ):
-            return CommandResult(True, self.music.stop())
-        if any(word in words for word in {"пауза", "паузу", "приостанови"}):
-            return CommandResult(True, self.music.pause())
-        if any(
-            word in words
-            for word in {"продолжи", "продолжай", "возобнови", "играй"}
-        ):
-            return CommandResult(True, self.music.resume())
-        if any(word in words for word in {"следующий", "следующую", "дальше"}):
-            return CommandResult(True, self.music.next())
-        if "радио" in words:
+
+        if has_music or has_radio:
+            if any(
+                word in words
+                for word in {"выключи", "останови", "стоп", "хватит"}
+            ):
+                return CommandResult(True, self.music.stop())
+
+        if has_action:
+            if any(word in words for word in {"пауза", "паузу", "приостанови"}):
+                return CommandResult(True, self.music.pause())
+            if any(
+                word in words
+                for word in {"продолжи", "продолжай", "возобнови", "играй"}
+            ):
+                return CommandResult(True, self.music.resume())
+            if any(
+                word in words for word in {"следующий", "следующую", "дальше"}
+            ):
+                return CommandResult(True, self.music.next())
+
+        if has_video:
+            query = self._music_query(words)
+            if not query:
+                return CommandResult(True, "Что включить?")
+            self.url_opener(youtube_search_url(query))
+            return CommandResult(True, f"Ищу видео на YouTube: {query}.")
+
+        if has_radio:
             return CommandResult(True, self.music.play_radio())
-        return CommandResult(True, self.music.play_music())
+
+        if has_music:
+            query = self._music_query(words)
+            if query:
+                self.url_opener(soundcloud_search_url(query))
+                return CommandResult(True, f"Ищу на SoundCloud: {query}.")
+            return CommandResult(True, self.music.play_music())
+
+        # Общая форма «включи X»: известные сайты и программы не перехватываем.
+        if generic:
+            target = [
+                word
+                for word in words[1:]
+                if word not in {"сайт", "страницу", "программу", "приложение"}
+            ]
+            if target and (
+                target[0] in SITES
+                or target[0] in PROGRAMS
+                or self._as_url(" ".join(target))
+            ):
+                return None
+            if any(word.startswith(_MUSIC_RESERVED) for word in target):
+                return None
+            query = self._music_query(words)
+            if query:
+                self.url_opener(soundcloud_search_url(query))
+                return CommandResult(True, f"Ищу на SoundCloud: {query}.")
+        return None
+
+    @staticmethod
+    def _music_query(words: list[str]) -> str:
+        drop = {
+            "включи",
+            "поставь",
+            "мне",
+            "пожалуйста",
+            "музыку",
+            "музыка",
+            "песню",
+            "песня",
+            "трек",
+            "видео",
+            "клип",
+            "видос",
+            "радио",
+            "ютуб",
+            "ютубе",
+            "youtube",
+            "саундклауд",
+            "саундклауде",
+            "soundcloud",
+        }
+        query = " ".join(word for word in words if word not in drop).strip()
+        return "" if query in {"на", "в"} else query
 
     def _handle_facts(
         self, raw: str, words: list[str]

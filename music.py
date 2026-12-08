@@ -8,6 +8,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 from config import Config
@@ -15,6 +16,17 @@ from config import Config
 logger = logging.getLogger(__name__)
 
 AUDIO_EXTENSIONS = {".mp3", ".flac", ".ogg", ".wav", ".m4a", ".opus", ".aac"}
+
+
+def youtube_search_url(query: str) -> str:
+    return (
+        "https://www.youtube.com/results?search_query="
+        + urllib.parse.quote_plus(query)
+    )
+
+
+def soundcloud_search_url(query: str) -> str:
+    return "https://soundcloud.com/search?q=" + urllib.parse.quote_plus(query)
 
 
 class MusicPlayer:
