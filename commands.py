@@ -20,6 +20,7 @@ from audio import normalize
 from config import Config
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
+from music import MusicPlayer
 from numerals import parse_duration, parse_number, plural
 from protocols import ProtocolRecorder
 from timers import TimerManager, format_duration, parse_alarm_time
@@ -225,6 +226,7 @@ class CommandRouter:
         timers: TimerManager | None = None,
         facts: FactStore | None = None,
         knowledge: Callable[[str], str | None] | None = None,
+        music: MusicPlayer | None = None,
     ) -> None:
         self.config = config
         self.memory = memory
@@ -241,6 +243,7 @@ class CommandRouter:
         self.timers = timers
         self.facts = facts
         self.knowledge = knowledge
+        self.music = music or MusicPlayer(config)
 
     @staticmethod
     def _starts_with(text: str, phrases: tuple[str, ...]) -> bool:
@@ -253,6 +256,10 @@ class CommandRouter:
             return CommandResult()
         words = clean.split()
         first = words[0]
+
+        music_result = self._handle_music(words)
+        if music_result is not None:
+            return music_result
 
         if first in {"стоп", "остановись"}:
             # Во время речи это перехватывает speak(); здесь просто молчим.
@@ -398,6 +405,39 @@ class CommandRouter:
         if "." in text and " " not in text:
             return "https://" + text
         return None
+
+    def _handle_music(self, words: list[str]) -> CommandResult | None:
+        keywords = ("музык", "радио", "трек", "песн", "плеер")
+        actions = {
+            "пауза",
+            "паузу",
+            "продолжи",
+            "продолжай",
+            "возобнови",
+            "играй",
+            "следующий",
+            "дальше",
+        }
+        if not any(word.startswith(keywords) for word in words) and not any(
+            word in actions for word in words
+        ):
+            return None
+        if any(
+            word in words for word in {"выключи", "останови", "стоп", "хватит"}
+        ):
+            return CommandResult(True, self.music.stop())
+        if any(word in words for word in {"пауза", "паузу", "приостанови"}):
+            return CommandResult(True, self.music.pause())
+        if any(
+            word in words
+            for word in {"продолжи", "продолжай", "возобнови", "играй"}
+        ):
+            return CommandResult(True, self.music.resume())
+        if any(word in words for word in {"следующий", "следующую", "дальше"}):
+            return CommandResult(True, self.music.next())
+        if "радио" in words:
+            return CommandResult(True, self.music.play_radio())
+        return CommandResult(True, self.music.play_music())
 
     def _handle_facts(
         self, raw: str, words: list[str]

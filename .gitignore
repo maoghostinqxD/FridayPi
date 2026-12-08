@@ -8,4 +8,5 @@ memory.json
 facts.json
 protocols/
 data/
+music/
 vosk-model-*/

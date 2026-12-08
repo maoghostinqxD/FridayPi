@@ -24,14 +24,16 @@ from audio import (
     VoskListener,
     has_wake_word,
     is_stop_command,
+    normalize,
     strip_wake_word,
 )
 from commands import CommandRouter
 from config import Config, load_config
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
+from numerals import parse_duration
 from protocols import ProtocolRecorder
-from timers import TimerItem, TimerManager
+from timers import TimerItem, TimerManager, format_duration
 from tts import TTS
 
 logger = logging.getLogger("friday")
@@ -64,6 +66,8 @@ class Assistant:
         self.timer_queue: queue.Queue[str] = queue.Queue()
         self.timer_notifier = None
         self._stream_spoken = False
+        self.last_response: str | None = None
+        self.muted_until = 0.0
         self.timers = timers
         self.facts = facts
         if timers is not None:
@@ -82,6 +86,14 @@ class Assistant:
             return "Слушаю."
         if self.protocols.active:
             self.protocols.record("user", command)
+        if self._is_repeat(command):
+            return self.last_response or "Я ещё ничего не сказала."
+        if self.listener is not None and self._is_mute(command):
+            seconds = parse_duration(command) or 300
+            self.muted_until = time.monotonic() + seconds
+            message = f"Молчу: {format_duration(seconds)}."
+            self.last_response = message
+            return message
         result = self.router.handle(command)
         if result.ai_query is not None:
             response = self._ask_ai(result.ai_query, stream_sink)
@@ -91,7 +103,23 @@ class Assistant:
             response = self._ask_ai(command, stream_sink)
         if response and self.protocols.active:
             self.protocols.record("assistant", response)
+        if response:
+            self.last_response = response
         return response
+
+    @staticmethod
+    def _is_repeat(text: str) -> bool:
+        clean = normalize(text)
+        return clean.startswith("повтори") or clean in {
+            "что ты сказала",
+            "скажи еще раз",
+        }
+
+    @staticmethod
+    def _is_mute(text: str) -> bool:
+        return normalize(text).startswith(
+            ("помолчи", "молчи", "замолчи", "тишина")
+        )
 
     def _facts_note(self) -> str | None:
         facts = self.facts.all() if self.facts else []
@@ -259,6 +287,10 @@ class Assistant:
                 if not text:
                     continue
                 has_wake = has_wake_word(text, self.config.wake_word_stem)
+                if time.monotonic() < self.muted_until:
+                    if not has_wake:
+                        continue
+                    self.muted_until = 0.0
                 in_follow_up = time.monotonic() <= follow_up_until
                 if not has_wake and not in_follow_up:
                     continue

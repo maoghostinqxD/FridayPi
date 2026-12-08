@@ -24,5 +24,6 @@ def config(tmp_path: Path) -> Config:
         facts_file=tmp_path / "facts.json",
         protocol_dir=tmp_path / "protocols",
         notes_file=tmp_path / "data" / "notes.txt",
+        music_dir=tmp_path / "music",
         ai_enabled=False,
     )

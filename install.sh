@@ -14,7 +14,7 @@ echo "==> Папка проекта: $PROJECT_DIR"
 if command -v apt-get >/dev/null 2>&1; then
   echo "==> Системные пакеты: espeak-ng, PortAudio, venv..."
   sudo apt-get update
-  sudo apt-get install -y espeak-ng portaudio19-dev python3-venv python3-pip unzip curl alsa-utils
+  sudo apt-get install -y espeak-ng portaudio19-dev python3-venv python3-pip unzip curl alsa-utils mpv
   echo "==> RHVoice + Speech Dispatcher (более живой голос; необязательно)..."
   sudo apt-get install -y speech-dispatcher speech-dispatcher-rhvoice rhvoice-russian \
     || echo "!! RHVoice недоступен в репозитории, останется espeak-ng."

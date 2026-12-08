@@ -3,6 +3,7 @@
 from datetime import datetime
 
 import dataclasses
+import time
 
 import pytest
 
@@ -141,7 +142,7 @@ def test_streaming_ai_speaks_sentences(config) -> None:
             yield "Первое предложение. "
             yield "Второе"
 
-        def ask(self, messages):
+        def ask(self, messages, extra_system=None):
             raise AssertionError("ask не должен вызываться при стриминге")
 
     assistant.ai = FakeStreamingAI()
@@ -158,3 +159,38 @@ def test_streaming_ai_speaks_sentences(config) -> None:
         "role": "assistant",
         "content": answer,
     }
+
+
+def test_repeat_last_answer(config) -> None:
+    assistant = make_assistant(config)
+    first = assistant.process("пятница, время")
+    assert assistant.process("пятница, повтори") == first
+
+
+def test_repeat_when_nothing_said(config) -> None:
+    answer = make_assistant(config).process("пятница, повтори")
+    assert "ничего" in answer
+
+
+def test_mute_sets_deadline(config) -> None:
+    assistant = make_assistant(config)
+    assistant.listener = FakeListener([])
+    message = assistant.process("пятница, помолчи 1 минуту")
+    assert message.startswith("Молчу")
+    assert assistant.muted_until > time.monotonic()
+
+
+def test_mute_ignores_voice_until_wake(config) -> None:
+    assistant = make_assistant(config)
+    assistant.listener = FakeListener(
+        ["пятница, помолчи 1 минуту", "без имени", "пятница, время"]
+    )
+    ui = FakeUI(assistant)
+    spoken = []
+    assistant.speak = lambda text: spoken.append(text)
+
+    with pytest.raises(KeyboardInterrupt):
+        assistant.run_voice(ui=ui)
+
+    assert ui.heard_texts == ["пятница, помолчи 1 минуту", "пятница, время"]
+    assert any("Молчу" in item for item in spoken)

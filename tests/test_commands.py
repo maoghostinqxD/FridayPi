@@ -42,8 +42,9 @@ def make_router(
     timers=None,
     facts=None,
     knowledge=None,
+    music=None,
 ):
-    """Роутер с подставными ИИ, громкостью, таймерами, фактами и знаниями."""
+    """Роутер с подставными ИИ, громкостью, таймерами, фактами и музыкой."""
     return CommandRouter(
         config,
         Memory(config.memory_file),
@@ -58,6 +59,7 @@ def make_router(
         timers=timers,
         facts=facts,
         knowledge=knowledge,
+        music=music,
     )
 
 
@@ -82,6 +84,33 @@ class FakeVolume:
     def mute(self, muted=True):
         self.calls.append(("mute", muted))
         return True
+
+
+class FakeMusic:
+    def __init__(self) -> None:
+        self.calls = []
+
+    def _call(self, name):
+        self.calls.append(name)
+        return name
+
+    def play_music(self):
+        return self._call("music")
+
+    def play_radio(self):
+        return self._call("radio")
+
+    def pause(self):
+        return self._call("pause")
+
+    def resume(self):
+        return self._call("resume")
+
+    def next(self):
+        return self._call("next")
+
+    def stop(self):
+        return self._call("stop")
 
 
 def test_plural() -> None:
@@ -372,3 +401,24 @@ def test_knowledge_skips_context_pronoun(config, opened) -> None:
 def test_knowledge_falls_back_when_empty(config, opened) -> None:
     router = make_router(config, opened, knowledge=lambda query: None)
     assert not router.handle("что такое марс").handled
+
+
+def test_music_commands(config, opened) -> None:
+    music = FakeMusic()
+    router = make_router(config, opened, music=music)
+    for phrase in (
+        "включи музыку",
+        "включи радио",
+        "пауза",
+        "следующий трек",
+        "выключи музыку",
+    ):
+        assert router.handle(phrase).handled
+    assert music.calls == ["music", "radio", "pause", "next", "stop"]
+
+
+def test_plain_stop_is_not_music(config, opened) -> None:
+    music = FakeMusic()
+    result = make_router(config, opened, music=music).handle("стоп")
+    assert music.calls == []
+    assert result.handled and result.spoken is None
