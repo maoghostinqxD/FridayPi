@@ -35,9 +35,15 @@ def router(config, opened):
 
 
 def make_router(
-    config, opened, resolver=None, volume=None, timers=None, facts=None
+    config,
+    opened,
+    resolver=None,
+    volume=None,
+    timers=None,
+    facts=None,
+    knowledge=None,
 ):
-    """Роутер с подставными ИИ-резолвером, громкостью, таймерами и фактами."""
+    """Роутер с подставными ИИ, громкостью, таймерами, фактами и знаниями."""
     return CommandRouter(
         config,
         Memory(config.memory_file),
@@ -51,6 +57,7 @@ def make_router(
         volume=volume,
         timers=timers,
         facts=facts,
+        knowledge=knowledge,
     )
 
 
@@ -264,7 +271,7 @@ def test_ask_without_question(router) -> None:
 def test_stop_command(router) -> None:
     result = router.handle("стоп")
     assert result.handled
-    assert result.spoken == "Хорошо."
+    assert result.spoken is None
 
 
 def test_unknown(router) -> None:
@@ -340,3 +347,28 @@ def test_remember_list_and_forget_facts(config, opened) -> None:
     assert "Артём" in router.handle("что ты помнишь").spoken
     assert router.handle("забудь факты").spoken == "Забыла все факты."
     assert facts.all() == []
+
+
+def test_knowledge_answer(config, opened) -> None:
+    router = make_router(
+        config, opened, knowledge=lambda query: "Чай — напиток из листьев."
+    )
+    result = router.handle("расскажи про чай")
+    assert result.handled
+    assert result.spoken == "Чай — напиток из листьев."
+    assert result.ai_query is None
+
+
+def test_knowledge_skips_context_pronoun(config, opened) -> None:
+    calls = []
+    router = make_router(
+        config, opened, knowledge=lambda query: calls.append(query) or "нечто"
+    )
+    result = router.handle("расскажи про его вид")
+    assert calls == []
+    assert not result.handled
+
+
+def test_knowledge_falls_back_when_empty(config, opened) -> None:
+    router = make_router(config, opened, knowledge=lambda query: None)
+    assert not router.handle("что такое марс").handled

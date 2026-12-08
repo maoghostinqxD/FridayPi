@@ -18,6 +18,7 @@ from typing import Callable
 
 from audio import normalize
 from config import Config
+from knowledge import wikipedia_answer
 from memory import FactStore, Memory
 from numerals import parse_duration, parse_number, plural
 from protocols import ProtocolRecorder
@@ -91,6 +92,33 @@ _OPEN_FILLERS = {
     "программу",
     "программа",
     "приложение",
+}
+
+_KNOWLEDGE_PREFIXES = (
+    "расскажи про ",
+    "расскажи о ",
+    "расскажи об ",
+    "что такое ",
+    "кто такой ",
+    "кто такая ",
+    "кто такие ",
+    "объясни ",
+)
+
+_CONTEXT_WORDS = {
+    "его",
+    "ее",
+    "их",
+    "это",
+    "этот",
+    "эта",
+    "эти",
+    "тот",
+    "та",
+    "той",
+    "того",
+    "ей",
+    "ему",
 }
 
 
@@ -196,6 +224,7 @@ class CommandRouter:
         volume: VolumeController | None = None,
         timers: TimerManager | None = None,
         facts: FactStore | None = None,
+        knowledge: Callable[[str], str | None] | None = None,
     ) -> None:
         self.config = config
         self.memory = memory
@@ -211,6 +240,7 @@ class CommandRouter:
         self.volume = volume or VolumeController(config)
         self.timers = timers
         self.facts = facts
+        self.knowledge = knowledge
 
     @staticmethod
     def _starts_with(text: str, phrases: tuple[str, ...]) -> bool:
@@ -225,7 +255,8 @@ class CommandRouter:
         first = words[0]
 
         if first in {"стоп", "остановись"}:
-            return CommandResult(True, "Хорошо.")
+            # Во время речи это перехватывает speak(); здесь просто молчим.
+            return CommandResult(True, None)
 
         volume_result = self._handle_volume(words)
         if volume_result is not None:
@@ -238,6 +269,10 @@ class CommandRouter:
         facts_result = self._handle_facts(raw, words)
         if facts_result is not None:
             return facts_result
+
+        knowledge_result = self._handle_knowledge(clean)
+        if knowledge_result is not None:
+            return knowledge_result
 
         if first in {
             "открой",
@@ -387,6 +422,23 @@ class CommandRouter:
             self.facts.clear()
             return CommandResult(True, "Забыла все факты.")
         return None
+
+    def _handle_knowledge(self, clean: str) -> CommandResult | None:
+        if self.knowledge is None:
+            return None
+        query = ""
+        for prefix in _KNOWLEDGE_PREFIXES:
+            if clean.startswith(prefix):
+                query = clean[len(prefix):].strip()
+                break
+        if not query:
+            return None
+        if any(word in _CONTEXT_WORDS for word in query.split()):
+            return None
+        answer = self.knowledge(query)
+        if not answer:
+            return None
+        return CommandResult(True, answer)
 
     def _handle_volume(self, words: list[str]) -> CommandResult | None:
         if "громче" in words:

@@ -50,7 +50,7 @@ def test_ai_disabled(config) -> None:
 
 
 def test_stop_with_wake_word(config) -> None:
-    assert make_assistant(config).process("пятница, стоп") == "Хорошо."
+    assert make_assistant(config).process("пятница, стоп") is None
 
 
 class FakeListener:

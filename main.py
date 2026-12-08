@@ -28,6 +28,7 @@ from audio import (
 )
 from commands import CommandRouter
 from config import Config, load_config
+from knowledge import wikipedia_answer
 from memory import FactStore, Memory
 from protocols import ProtocolRecorder
 from timers import TimerItem, TimerManager
@@ -309,6 +310,7 @@ def build_assistant(config: Config, voice: bool) -> Assistant:
         ai_resolver=ai.resolve_url if ai.enabled else None,
         timers=timers,
         facts=facts,
+        knowledge=wikipedia_answer,
     )
     tts = TTS(config)
     listener = VoskListener(config) if voice else None
