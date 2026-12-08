@@ -92,3 +92,27 @@ def test_search_urls() -> None:
     youtube = youtube_search_url("я в зоопарке")
     assert youtube.startswith("https://www.youtube.com/results?search_query=")
     assert "soundcloud.com/search?q=" in soundcloud_search_url("black")
+
+
+def test_resolve_video_uses_ytdlp(config, monkeypatch) -> None:
+    monkeypatch.setattr("music.shutil.which", lambda name: "/usr/bin/yt-dlp")
+    calls = {}
+
+    class Result:
+        returncode = 0
+        stdout = "https://youtu.be/abc\n"
+
+    def fake_run(command, **kwargs):
+        calls["command"] = command
+        return Result()
+
+    monkeypatch.setattr("music.subprocess.run", fake_run)
+    player, spawned, sent = make_player(config)
+    assert player.resolve_video("котики") == "https://youtu.be/abc"
+    assert "ytsearch1:котики" in calls["command"]
+
+
+def test_resolve_song_without_ytdlp(config, monkeypatch) -> None:
+    monkeypatch.setattr("music.shutil.which", lambda name: None)
+    player, spawned, sent = make_player(config)
+    assert player.resolve_song("песня") is None

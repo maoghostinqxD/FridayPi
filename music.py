@@ -29,6 +29,10 @@ def soundcloud_search_url(query: str) -> str:
     return "https://soundcloud.com/search?q=" + urllib.parse.quote_plus(query)
 
 
+def with_autoplay(url: str) -> str:
+    return url + ("&" if "?" in url else "?") + "autoplay=1"
+
+
 class MusicPlayer:
     """Запускает mpv и управляет им через IPC (пауза, следующий трек, стоп)."""
 
@@ -67,6 +71,49 @@ class MusicPlayer:
         if not self._start([url]):
             return "mpv не установлен."
         return "Включаю радио."
+
+    def resolve_video(self, query: str) -> str | None:
+        """Первый результат YouTube без полной загрузки видео."""
+        return self._ytdlp(
+            [
+                f"ytsearch1:{query}",
+                "--flat-playlist",
+                "--print",
+                "webpage_url",
+            ]
+        )
+
+    def resolve_song(self, query: str) -> str | None:
+        """Прямой аудиопоток первого трека SoundCloud."""
+        return self._ytdlp([f"scsearch1:{query}", "-g", "-f", "bestaudio/best"])
+
+    def play_stream(self, url: str) -> bool:
+        return self._start([url])
+
+    def _ytdlp(self, arguments: list[str]) -> str | None:
+        binary = shutil.which("yt-dlp")
+        if binary is None:
+            return None
+        try:
+            result = subprocess.run(
+                [
+                    binary,
+                    *arguments,
+                    "--no-warnings",
+                    "--quiet",
+                    "--socket-timeout",
+                    "5",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if result.returncode != 0:
+            return None
+        lines = (result.stdout or "").strip().splitlines()
+        return lines[0].strip() if lines else None
 
     def pause(self) -> str:
         if self._command(["set_property", "pause", True]):

@@ -20,7 +20,12 @@ from audio import normalize
 from config import Config
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
-from music import MusicPlayer, soundcloud_search_url, youtube_search_url
+from music import (
+    MusicPlayer,
+    soundcloud_search_url,
+    with_autoplay,
+    youtube_search_url,
+)
 from numerals import parse_duration, parse_number, plural
 from protocols import ProtocolRecorder
 from timers import TimerManager, format_duration, parse_alarm_time
@@ -464,8 +469,7 @@ class CommandRouter:
             query = self._music_query(words)
             if not query:
                 return CommandResult(True, "Что включить?")
-            self.url_opener(youtube_search_url(query))
-            return CommandResult(True, f"Ищу видео на YouTube: {query}.")
+            return self._play_video(query)
 
         if has_radio:
             return CommandResult(True, self.music.play_radio())
@@ -473,8 +477,7 @@ class CommandRouter:
         if has_music:
             query = self._music_query(words)
             if query:
-                self.url_opener(soundcloud_search_url(query))
-                return CommandResult(True, f"Ищу на SoundCloud: {query}.")
+                return self._play_song(query)
             return CommandResult(True, self.music.play_music())
 
         # Общая форма «включи X»: известные сайты и программы не перехватываем.
@@ -494,9 +497,27 @@ class CommandRouter:
                 return None
             query = self._music_query(words)
             if query:
-                self.url_opener(soundcloud_search_url(query))
-                return CommandResult(True, f"Ищу на SoundCloud: {query}.")
+                return self._play_song(query)
         return None
+
+    def _play_video(self, query: str) -> CommandResult:
+        url = self.music.resolve_video(query)
+        if url:
+            self.url_opener(with_autoplay(url))
+            return CommandResult(True, f"Включаю видео: {query}.")
+        self.url_opener(youtube_search_url(query))
+        return CommandResult(
+            True, f"Не нашла точное видео, открываю поиск: {query}."
+        )
+
+    def _play_song(self, query: str) -> CommandResult:
+        stream = self.music.resolve_song(query)
+        if stream and self.music.play_stream(stream):
+            return CommandResult(True, f"Включаю песню: {query}.")
+        self.url_opener(soundcloud_search_url(query))
+        return CommandResult(
+            True, f"Не нашла трек, открываю поиск: {query}."
+        )
 
     @staticmethod
     def _music_query(words: list[str]) -> str:

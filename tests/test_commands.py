@@ -87,12 +87,26 @@ class FakeVolume:
 
 
 class FakeMusic:
-    def __init__(self) -> None:
+    def __init__(self, video_url=None, song_url=None) -> None:
         self.calls = []
+        self.video_url = video_url
+        self.song_url = song_url
 
     def _call(self, name):
         self.calls.append(name)
         return name
+
+    def resolve_video(self, query):
+        self.calls.append(("resolve_video", query))
+        return self.video_url
+
+    def resolve_song(self, query):
+        self.calls.append(("resolve_song", query))
+        return self.song_url
+
+    def play_stream(self, url):
+        self.calls.append(("play_stream", url))
+        return True
 
     def play_music(self):
         return self._call("music")
@@ -431,7 +445,7 @@ def test_music_video_search(config, opened) -> None:
     )
     assert result.handled
     assert opened[-1].startswith("https://www.youtube.com/results?search_query=")
-    assert music.calls == []
+    assert music.calls == [("resolve_video", "я в зоопарке")]
 
 
 def test_music_song_search(config, opened) -> None:
@@ -441,14 +455,33 @@ def test_music_song_search(config, opened) -> None:
     )
     assert result.handled
     assert opened[-1].startswith("https://soundcloud.com/search?q=")
-    assert music.calls == []
+    assert music.calls == [("resolve_song", "блэк ин бэк")]
 
 
 def test_music_generic_search(config, opened) -> None:
     music = FakeMusic()
     make_router(config, opened, music=music).handle("включи блэк ин бэк")
     assert "soundcloud.com/search" in opened[-1]
-    assert music.calls == []
+    assert music.calls == [("resolve_song", "блэк ин бэк")]
+
+
+def test_music_video_resolved(config, opened) -> None:
+    music = FakeMusic(video_url="https://www.youtube.com/watch?v=abc")
+    result = make_router(config, opened, music=music).handle(
+        "включи видео я в зоопарке"
+    )
+    assert opened[-1] == "https://www.youtube.com/watch?v=abc&autoplay=1"
+    assert "Включаю видео" in result.spoken
+
+
+def test_music_song_resolved(config, opened) -> None:
+    music = FakeMusic(song_url="https://stream.example/audio")
+    result = make_router(config, opened, music=music).handle(
+        "включи песню блэк ин бэк"
+    )
+    assert ("play_stream", "https://stream.example/audio") in music.calls
+    assert opened == []
+    assert "Включаю песню" in result.spoken
 
 
 def test_music_known_site_not_hijacked(config, opened) -> None:
