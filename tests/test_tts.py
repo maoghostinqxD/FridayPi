@@ -1,4 +1,4 @@
-"""TTS: выбор backend, команды, отсутствие движка, остановка."""
+"""TTS: выбор backend, команды, постоянный SAPI-процесс, остановка."""
 
 import base64
 
@@ -41,13 +41,45 @@ def test_no_backend(monkeypatch, config) -> None:
     assert tts.speak("привет") is False
 
 
-def test_sapi_command(monkeypatch, config) -> None:
+def test_sapi_speaker_is_reused(monkeypatch, config) -> None:
+    monkeypatch.setattr("tts.sys.platform", "win32")
     monkeypatch.setattr("tts.shutil.which", lambda name: "powershell.exe")
-    command, env = TTS(config)._sapi_command("привет")
-    assert command[0] == "powershell.exe"
-    assert "-NoProfile" in command
-    assert "Microsoft Irina Desktop" in command[-1]
-    assert base64.b64decode(env["FRIDAY_TTS_TEXT"]).decode("utf-8") == "привет"
+    calls = {"started": 0, "written": []}
+
+    class FakeSpeaker:
+        def __init__(self):
+            self.stdin = self
+            self.stdout = self
+
+        def poll(self):
+            return None
+
+        def write(self, data):
+            calls["written"].append(data)
+
+        def flush(self):
+            pass
+
+        def readline(self):
+            return b"DONE\n"
+
+        def terminate(self):
+            calls["terminated"] = True
+
+    def fake_start():
+        calls["started"] += 1
+        return FakeSpeaker()
+
+    tts = TTS(config)
+    monkeypatch.setattr(tts, "_start_speaker", fake_start)
+
+    assert tts.speak("раз") is True
+    assert tts.speak("два") is True
+    assert calls["started"] == 1
+    assert len(calls["written"]) == 2
+    assert (
+        base64.b64decode(calls["written"][0].strip()).decode("utf-8") == "раз"
+    )
 
 
 def test_speechd_command(monkeypatch, config) -> None:
@@ -102,7 +134,7 @@ def test_speak_espeak_passes_text_via_stdin(monkeypatch, config) -> None:
     assert calls["data"] == "привет".encode("utf-8")
 
 
-def test_stop_terminates(monkeypatch, config) -> None:
+def test_stop_terminates_process(monkeypatch, config) -> None:
     monkeypatch.setattr("tts.sys.platform", "win32")
     tts = TTS(config)
     calls = {}
@@ -112,5 +144,19 @@ def test_stop_terminates(monkeypatch, config) -> None:
             calls["terminated"] = True
 
     tts._process = FakeProcess()
+    tts.stop()
+    assert calls.get("terminated")
+
+
+def test_stop_terminates_speaker(monkeypatch, config) -> None:
+    monkeypatch.setattr("tts.sys.platform", "win32")
+    tts = TTS(config)
+    calls = {}
+
+    class FakeSpeaker:
+        def terminate(self):
+            calls["terminated"] = True
+
+    tts._speaker = FakeSpeaker()
     tts.stop()
     assert calls.get("terminated")

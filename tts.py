@@ -1,12 +1,13 @@
 """Озвучка: Windows SAPI, RHVoice через Speech Dispatcher или espeak-ng.
 
-На ПК используется системный женский русский голос Windows (SAPI).
-На Raspberry Pi — RHVoice через Speech Dispatcher, если он установлен;
-иначе espeak-ng. Всё через subprocess, поэтому речь можно прервать.
+На Windows держим один постоянный процесс PowerShell с SAPI: голос загружается
+один раз, поэтому между предложениями нет пауз на запуск. На Pi используются
+лёгкие RHVoice/espeak-ng. Речь можно прервать командой «стоп».
 """
 
 from __future__ import annotations
 
+import atexit
 import base64
 import logging
 import os
@@ -26,8 +27,10 @@ class TTS:
     def __init__(self, config: Config) -> None:
         self.config = config
         self._process: subprocess.Popen[bytes] | None = None
+        self._speaker: subprocess.Popen[bytes] | None = None
         self._backend: str | None = None
         self._lock = threading.Lock()
+        atexit.register(self.close)
 
     def backend(self) -> str:
         if sys.platform.startswith("win"):
@@ -47,6 +50,8 @@ class TTS:
     @property
     def speaking(self) -> bool:
         with self._lock:
+            if self._speaker is not None and self._speaker.poll() is None:
+                return True
             return self._process is not None and self._process.poll() is None
 
     def speak(self, text: str) -> bool:
@@ -56,12 +61,7 @@ class TTS:
             return False
         backend = self.backend()
         if backend == "sapi":
-            prepared = self._sapi_command(text)
-            if prepared is None:
-                logger.warning("PowerShell не найден, текст не озвучен: %s", text)
-                return False
-            command, env = prepared
-            return self._run(command, None, env, backend)
+            return self._speak_sapi(text)
         if backend == "speechd":
             return self._run(self._speechd_command(text), None, None, backend)
         if backend == "espeak":
@@ -76,10 +76,17 @@ class TTS:
         """Прерывает текущую речь (используется командой «стоп»)."""
         with self._lock:
             process = self._process
+            speaker = self._speaker
+            self._speaker = None
             backend = self._backend
         if process is not None:
             try:
                 process.terminate()
+            except OSError:
+                pass
+        if speaker is not None:
+            try:
+                speaker.terminate()
             except OSError:
                 pass
         if backend == "speechd" and not sys.platform.startswith("win"):
@@ -96,12 +103,56 @@ class TTS:
                 except (OSError, subprocess.SubprocessError):
                     pass
 
-    # --- backend'ы ---
+    def close(self) -> None:
+        self.stop()
 
-    def _sapi_command(
-        self, text: str
-    ) -> tuple[list[str], dict[str, str]] | None:
-        """Windows SAPI через PowerShell: без сторонних пакетов."""
+    # --- Windows SAPI: один процесс на все предложения ---
+
+    def _speak_sapi(self, text: str) -> bool:
+        with self._lock:
+            speaker = self._speaker
+            if speaker is None or speaker.poll() is not None:
+                speaker = self._start_speaker()
+                self._speaker = speaker
+        if speaker is None:
+            return False
+        try:
+            speaker.stdin.write(
+                base64.b64encode(text.encode("utf-8")) + b"\n"
+            )
+            speaker.stdin.flush()
+            reply = speaker.stdout.readline()
+        except (OSError, ValueError, AttributeError) as exc:
+            logger.warning("SAPI: %s", exc)
+            reply = b""
+        if reply.strip() == b"DONE":
+            return True
+        with self._lock:
+            if self._speaker is speaker:
+                self._speaker = None
+        try:
+            speaker.terminate()
+        except OSError:
+            pass
+        return False
+
+    def _start_speaker(self) -> subprocess.Popen[bytes] | None:
+        command = self._speaker_command()
+        if command is None:
+            return None
+        try:
+            return subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                bufsize=0,
+            )
+        except OSError as exc:
+            logger.warning("Не удалось запустить SAPI: %s", exc)
+            return None
+
+    def _speaker_command(self) -> list[str] | None:
         powershell = shutil.which("powershell") or shutil.which("pwsh")
         if not powershell:
             return None
@@ -111,13 +162,24 @@ class TTS:
             "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
             "$names = @($s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }); "
             f"if ($names -contains '{voice}') {{ $s.SelectVoice('{voice}') }}; "
+            "while ($true) { "
+            "$line = [Console]::In.ReadLine(); "
+            "if ($null -eq $line) { break }; "
+            "if ($line -eq '') { continue }; "
             "$t = [Text.Encoding]::UTF8.GetString("
-            "[Convert]::FromBase64String($env:FRIDAY_TTS_TEXT)); "
-            "$s.Speak($t)"
+            "[Convert]::FromBase64String($line)); "
+            "$s.Speak($t); "
+            "[Console]::Out.WriteLine('DONE'); [Console]::Out.Flush() }"
         )
-        env = os.environ.copy()
-        env["FRIDAY_TTS_TEXT"] = base64.b64encode(text.encode("utf-8")).decode("ascii")
-        return [powershell, "-NoProfile", "-NonInteractive", "-Command", script], env
+        return [
+            powershell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ]
+
+    # --- Linux/Pi backend'ы ---
 
     def _speechd_command(self, text: str) -> list[str]:
         binary = shutil.which("spd-say") or "spd-say"
