@@ -144,16 +144,20 @@ class TTS:
 
     @staticmethod
     def _ssml(text: str) -> str:
-        """Лёгкая разметка: паузы после знаков и ударение на имени."""
-        escaped = html.escape(text, quote=False)
+        """Готовый SSML-документ: паузы и ударение, всё экранировано."""
+        escaped = html.escape(text, quote=True)
         escaped = _PAUSE_RE.sub(
             r'\1<break time="260ms"/> ', escaped
         )
         escaped = _COMMA_RE.sub(r',<break time="130ms"/> ', escaped)
         escaped = _STRESS_RE.sub(
-            lambda match: f'<emphasis>{match.group(0)}</emphasis>', escaped
+            lambda match: f"<emphasis>{match.group(0)}</emphasis>", escaped
         )
-        return escaped
+        return (
+            '<speak version="1.0" '
+            'xmlns="http://www.w3.org/2001/10/Synthesis" '
+            f'xml:lang="ru-RU">{escaped}</speak>'
+        )
 
     def _start_speaker(self) -> subprocess.Popen[bytes] | None:
         command = self._speaker_command()
@@ -190,11 +194,7 @@ class TTS:
             "if ($line -eq '') { continue }; "
             "$t = [Text.Encoding]::UTF8.GetString("
             "[Convert]::FromBase64String($line)); "
-            "$xml = [System.Security.SecurityElement]::Escape($t); "
-            "$ssml = '<speak version=\"1.0\" "
-            "xmlns=\"http://www.w3.org/2001/10/Synthesis\" "
-            "xml:lang=\"ru-RU\">' + $xml + '</speak>'; "
-            "$s.SpeakSsml($ssml); "
+            "$s.SpeakSsml($t); "
             "[Console]::Out.WriteLine('DONE'); [Console]::Out.Flush() }"
         )
         return [

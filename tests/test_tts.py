@@ -41,11 +41,15 @@ def test_no_backend(monkeypatch, config) -> None:
     assert tts.speak("привет") is False
 
 
-def test_ssml_pauses_and_emphasis() -> None:
+def test_ssml_is_valid_document() -> None:
     text = TTS._ssml("Привет. Я Пятница, как дела?")
+    assert text.startswith('<speak version="1.0"')
+    assert text.endswith("</speak>")
     assert '<break time="260ms"/>' in text
     assert '<break time="130ms"/>' in text
     assert "<emphasis>Пятница</emphasis>" in text
+    # Кавычки атрибутов не должны конфликтовать с текстом внутри тегов.
+    assert text.count('"') % 2 == 0
 
 
 def test_ssml_escapes_markup() -> None:
@@ -89,9 +93,10 @@ def test_sapi_speaker_is_reused(monkeypatch, config) -> None:
     assert tts.speak("два") is True
     assert calls["started"] == 1
     assert len(calls["written"]) == 2
-    assert (
-        base64.b64decode(calls["written"][0].strip()).decode("utf-8") == "раз"
-    )
+    decoded = base64.b64decode(calls["written"][0].strip()).decode("utf-8")
+    assert decoded.startswith("<speak ")
+    assert decoded.endswith("</speak>")
+    assert "раз" in decoded
 
 
 def test_speechd_command(monkeypatch, config) -> None:
