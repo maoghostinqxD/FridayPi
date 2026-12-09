@@ -25,6 +25,8 @@ Friday/
 ├── logo.py            # ASCII-логотип: круг из букв «ПЯТНИЦА»
 ├── audio.py           # Vosk + микрофон, wake word, «стоп»
 ├── tts.py             # SAPI / RHVoice / espeak-ng
+├── health.py          # валидация конфига перед запуском
+├── doctor.py          # диагностика --doctor и --selftest
 ├── ai.py              # клиент Ollama /api/chat
 ├── memory.py          # память диалога (memory.json)
 ├── protocols.py       # запись протокола в Markdown
@@ -58,6 +60,23 @@ pip install rich
 python -m pytest tests -q
 python main.py --text
 ```
+
+### Надёжность и диагностика
+
+Перед запуском Friday проверяет конфигурацию. Если модели или голоса нет — она
+печатает понятную причину, а не traceback.
+
+```bash
+# Полная диагностика: конфиг, модель, голос, Ollama, микрофон
+python main.py --doctor
+
+# Короткая проверка: микрофон 3 секунды + фраза голосом
+python main.py --selftest
+```
+
+`install.sh` идемпотентен: повторный запуск не перезаписывает `.env` и не скачивает
+модель заново. `friday.service` перезапускается при сбое (до 5 попыток), пишет в
+journald и ограничивает память до 350 МБ (`MemoryMax`), чтобы Pi 4 / 2 ГБ не зависала.
 
 ### Консольный UI
 
@@ -298,6 +317,7 @@ Friday скажет об этом и продолжит работать с об
 
 | Проблема | Что делать |
 |---|---|
+| `Friday не может запуститься` | `python main.py --doctor`, исправить FAIL-строки |
 | `Не найдена Vosk-модель` | Положить `vosk-model-small-ru-0.22` в папку проекта или запустить `install.sh` |
 | Ошибка PortAudio/ALSA | `arecord -l`, выбрать устройство, `sudo apt install portaudio19-dev`, закрыть другие программы с микрофоном |
 | TTS не найден | Windows: проверить PowerShell; Pi: `sudo apt install espeak-ng` или RHVoice |

@@ -8,9 +8,26 @@ Type=simple
 User=__USER__
 WorkingDirectory=__PROJECT_DIR__
 Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONIOENCODING=utf-8
 ExecStart=__PROJECT_DIR__/.venv/bin/python __PROJECT_DIR__/main.py --no-ui
-Restart=on-failure
+Restart=always
 RestartSec=5
+RestartPreventExitCount=5
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# Память: Vosk ~150 МБ + TTS ~40 МБ + Python ~40 МБ, запас до 350 МБ.
+MemoryMax=350M
+MemoryHigh=300M
+
+# Логи в journald с тегами и ограничением размера.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=friday
+
+# Мягкая изоляция: не мешает ALSA и доступу к аудиоустройствам.
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target

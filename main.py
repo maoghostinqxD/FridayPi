@@ -29,6 +29,8 @@ from audio import (
 )
 from commands import CommandRouter
 from config import Config, load_config
+from doctor import doctor, selftest
+from health import critical_failures, report as report_checks, validate
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
 from numerals import parse_duration
@@ -422,6 +424,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="показать аудиоустройства и найти espeak-ng",
     )
     parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="полная диагностика: конфиг, сеть, микрофон, голос",
+    )
+    parser.add_argument(
+        "--selftest",
+        action="store_true",
+        help="быстрая проверка микрофона и голоса",
+    )
+    parser.add_argument(
         "--model", type=Path, help="путь к папке Vosk-модели"
     )
     return parser.parse_args(argv)
@@ -442,6 +454,18 @@ def main(argv: list[str] | None = None) -> int:
         config = dataclasses.replace(config, ai_enabled=False)
     if args.check_audio:
         return check_audio(config)
+    if args.doctor:
+        return doctor(config, voice=not (args.text or args.ui))
+    if args.selftest:
+        return selftest(config)
+
+    voice = not (args.text or args.ui)
+    results = validate(config, voice=voice)
+    failures = critical_failures(results)
+    if failures:
+        print("Friday не может запуститься:\n" + report_checks(failures))
+        print("\nЗапустите 'python main.py --doctor' для подробностей.")
+        return 1
 
     logger.info("Vosk-модель: %s", config.model_dir)
     logger.info("TTS backend: %s", TTS(config).backend())
@@ -452,7 +476,7 @@ def main(argv: list[str] | None = None) -> int:
         else "выключен",
     )
 
-    assistant = build_assistant(config, voice=not (args.text or args.ui))
+    assistant = build_assistant(config, voice=voice)
     try:
         if args.ui:
             ui = build_ui(assistant, force_color=args.color)
