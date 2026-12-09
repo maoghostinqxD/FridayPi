@@ -28,6 +28,7 @@ from music import (
 )
 from numerals import parse_duration, parse_number, plural
 from protocols import ProtocolRecorder
+from system import SystemController, SystemReporter
 from timers import TimerManager, format_duration, parse_alarm_time
 from volume import VolumeController
 
@@ -244,6 +245,8 @@ class CommandRouter:
         facts: FactStore | None = None,
         knowledge: Callable[[str], str | None] | None = None,
         music: MusicPlayer | None = None,
+        reporter: SystemReporter | None = None,
+        controller: SystemController | None = None,
     ) -> None:
         self.config = config
         self.memory = memory
@@ -261,6 +264,8 @@ class CommandRouter:
         self.facts = facts
         self.knowledge = knowledge
         self.music = music or MusicPlayer(config)
+        self.reporter = reporter or SystemReporter()
+        self.controller = controller or SystemController()
 
     @staticmethod
     def _starts_with(text: str, phrases: tuple[str, ...]) -> bool:
@@ -277,6 +282,10 @@ class CommandRouter:
         music_result = self._handle_music(words)
         if music_result is not None:
             return music_result
+
+        system_result = self._handle_system(clean, words)
+        if system_result is not None:
+            return system_result
 
         if first in {"стоп", "остановись"}:
             # Во время речи это перехватывает speak(); здесь просто молчим.
@@ -545,6 +554,57 @@ class CommandRouter:
         query = " ".join(word for word in words if word not in drop).strip()
         return "" if query in {"на", "в"} else query
 
+    def _handle_system(self, clean: str, words: list[str]) -> CommandResult | None:
+        if (
+            any(word in words for word in {"статус", "состояние"})
+            or "как ты" in clean
+            or "как дела" in clean
+        ):
+            return CommandResult(True, self.reporter.report())
+        if any(
+            word.startswith(("температур", "жарко", "горяч")) for word in words
+        ):
+            temp = self.reporter.cpu_temperature()
+            if temp is None:
+                return CommandResult(True, "Не знаю температуру.")
+            return CommandResult(True, f"Температура: {temp:.0f} градусов.")
+        if any(word in words for word in {"память", "памяти", "оператив"}) and any(
+            word.startswith(("сколько", "статус")) for word in words
+        ):
+            memory = self.reporter.memory_mb()
+            return CommandResult(
+                True,
+                f"Занято {memory} мегабайт."
+                if memory is not None
+                else "Не знаю, сколько памяти занято.",
+            )
+        if any(
+            word in words for word in {"сеть", "айпи", "адрес", "интернет"}
+        ):
+            ip = self.reporter.ip_address()
+            return CommandResult(
+                True,
+                f"Сетевой адрес: {ip}." if ip else "Сеть недоступна.",
+            )
+        if any(
+            word.startswith(("перезагруз", "перезапуст", "выключись", "выключить"))
+            for word in words
+        ):
+            reboot = any(word.startswith("перезаг") for word in words)
+            if "точно" not in words and "подтверждаю" not in words:
+                action = "перезагрузить" if reboot else "выключить"
+                return CommandResult(
+                    True,
+                    f"Скажите «точно», чтобы {action} Raspberry Pi.",
+                )
+            ok = self.controller.reboot() if reboot else self.controller.shutdown()
+            return CommandResult(
+                True,
+                "Перезагружаюсь." if ok and reboot else
+                "Выключаюсь." if ok else "Не смогла выполнить команду.",
+            )
+        return None
+
     def _handle_facts(
         self, raw: str, words: list[str]
     ) -> CommandResult | None:
@@ -656,12 +716,41 @@ class CommandRouter:
     def _handle_timers(
         self, clean: str, words: list[str]
     ) -> CommandResult | None:
+        is_reminder = words[0] in {"напомни", "напомнить"}
         if not any(
             word.startswith(("таймер", "будильник")) for word in words
-        ):
+        ) and not is_reminder:
             return None
         if self.timers is None:
             return CommandResult(True, "Таймеры сейчас недоступны.")
+        if is_reminder:
+            parts = clean.split(maxsplit=1)
+            rest = parts[1] if len(parts) > 1 else ""
+            seconds = parse_duration(rest)
+            if seconds is None:
+                return CommandResult(
+                    True, "Скажите: «напомни через 10 минут купить хлеб»."
+                )
+            text = rest
+            for word in (
+                "через",
+                "десять",
+                "пять",
+                "пятнадцать",
+                "минут",
+                "минуты",
+                "минуту",
+                "час",
+                "часа",
+                "часов",
+            ):
+                text = text.replace(word, " ")
+            text = " ".join(text.split()).strip(" ,.!") or "напоминание"
+            self.timers.add_reminder(seconds, text)
+            return CommandResult(
+                True,
+                f"Напомню через {format_duration(seconds)}: {text}.",
+            )
         is_alarm = any(word.startswith("будильник") for word in words)
         kind = "alarm" if is_alarm else "timer"
         name = "будильник" if is_alarm else "таймер"

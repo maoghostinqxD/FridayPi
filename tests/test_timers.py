@@ -67,3 +67,26 @@ def test_cancel_all_by_kind() -> None:
     manager.add_alarm(NOW)
     assert manager.cancel_all("timer") == 2
     assert len(manager.list()) == 1
+
+
+def test_timers_persist(tmp_path) -> None:
+    path = tmp_path / "timers.json"
+    manager = TimerManager(clock=lambda: NOW, storage=path)
+    item = manager.add_timer(60, "тест")
+    assert path.is_file()
+
+    restored = TimerManager(clock=lambda: NOW, storage=path)
+    items = restored.list()
+    assert len(items) == 1
+    assert items[0].id == item.id
+    assert items[0].label == "тест"
+
+    restored.cancel_all()
+    assert TimerManager(storage=path).list() == []
+
+
+def test_reminder_kind(tmp_path) -> None:
+    manager = TimerManager(clock=lambda: NOW, storage=tmp_path / "timers.json")
+    item = manager.add_reminder(600, "купить хлеб")
+    assert item.kind == "reminder"
+    assert manager.list("reminder")[0].label == "купить хлеб"

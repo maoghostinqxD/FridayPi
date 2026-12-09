@@ -333,7 +333,7 @@ def build_assistant(config: Config, voice: bool) -> Assistant:
     ai = OllamaAI(config)
     if ai.enabled:
         ai.warm_up_async()
-    timers = TimerManager()
+    timers = TimerManager(storage=config.data_dir / "timers.json")
     facts = FactStore(config.facts_file)
     router = CommandRouter(
         config,

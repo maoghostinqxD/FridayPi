@@ -43,6 +43,8 @@ def make_router(
     facts=None,
     knowledge=None,
     music=None,
+    reporter=None,
+    controller=None,
 ):
     """Роутер с подставными ИИ, громкостью, таймерами, фактами и музыкой."""
     return CommandRouter(
@@ -60,6 +62,8 @@ def make_router(
         facts=facts,
         knowledge=knowledge,
         music=music,
+        reporter=reporter,
+        controller=controller,
     )
 
 
@@ -380,6 +384,85 @@ def test_timer_list_and_cancel(config, opened) -> None:
     assert "Таймеры:" in router.handle("таймеры").spoken
     assert "Отменила" in router.handle("отмени таймер").spoken
     assert timers.list("timer") == []
+
+
+def test_reminder_command(config, opened) -> None:
+    timers = TimerManager(clock=lambda: NOW)
+    result = make_router(config, opened, timers=timers).handle(
+        "напомни через 10 минут купить хлеб"
+    )
+    assert "Напомню" in result.spoken
+    items = timers.list("reminder")
+    assert len(items) == 1
+    assert "хлеб" in items[0].label
+
+
+def test_reminder_needs_duration(config, opened) -> None:
+    timers = TimerManager(clock=lambda: NOW)
+    result = make_router(config, opened, timers=timers).handle("напомни")
+    assert "Скажите" in result.spoken
+
+
+def test_system_status(config, opened) -> None:
+    class FakeReporter:
+        def report(self):
+            return "Платформа: Linux. Память: 200 мегабайт."
+
+        def cpu_temperature(self):
+            return 45.0
+
+        def memory_mb(self):
+            return 200
+
+        def ip_address(self):
+            return "192.168.0.10"
+
+    result = make_router(config, opened, reporter=FakeReporter()).handle("статус")
+    assert "Платформа" in result.spoken
+
+
+def test_system_temperature(config, opened) -> None:
+    class FakeReporter:
+        def report(self):
+            return "статус"
+
+        def cpu_temperature(self):
+            return 51.0
+
+        def memory_mb(self):
+            return 100
+
+        def ip_address(self):
+            return None
+
+    result = make_router(config, opened, reporter=FakeReporter()).handle(
+        "какая температура"
+    )
+    assert "51 градусов" in result.spoken
+
+
+def test_reboot_confirmation(config, opened) -> None:
+    class FakeController:
+        def __init__(self):
+            self.calls = []
+
+        def reboot(self):
+            self.calls.append("reboot")
+            return True
+
+        def shutdown(self):
+            self.calls.append("shutdown")
+            return True
+
+    controller = FakeController()
+    router = make_router(config, opened, controller=controller)
+    first = router.handle("перезагрузись")
+    assert "точно" in first.spoken
+    assert controller.calls == []
+
+    second = router.handle("перезагрузись точно")
+    assert "Перезагружаюсь" in second.spoken
+    assert controller.calls == ["reboot"]
 
 
 def test_remember_list_and_forget_facts(config, opened) -> None:
