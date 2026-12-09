@@ -29,6 +29,7 @@ from audio import (
 )
 from commands import CommandRouter
 from config import Config, load_config
+from conversation import Conversation
 from doctor import doctor, selftest
 from health import critical_failures, report as report_checks, validate
 from knowledge import wikipedia_answer
@@ -57,6 +58,7 @@ class Assistant:
         listener: VoskListener | None = None,
         timers: TimerManager | None = None,
         facts: FactStore | None = None,
+        conversation: Conversation | None = None,
     ) -> None:
         self.config = config
         self.tts = tts
@@ -72,6 +74,7 @@ class Assistant:
         self.muted_until = 0.0
         self.timers = timers
         self.facts = facts
+        self.conversation = conversation
         if timers is not None:
             timers.on_fire = self._timer_fired
             timers.start()
@@ -90,6 +93,10 @@ class Assistant:
             self.protocols.record("user", command)
         if self._is_repeat(command):
             return self.last_response or "Я ещё ничего не сказала."
+        if self.conversation is not None:
+            follow_up = self.conversation.follow_up(command)
+            if follow_up:
+                return follow_up
         if self.listener is not None and self._is_mute(command):
             seconds = parse_duration(command) or 300
             self.muted_until = time.monotonic() + seconds
@@ -337,14 +344,16 @@ def build_assistant(config: Config, voice: bool) -> Assistant:
         ai.warm_up_async()
     timers = TimerManager(storage=config.data_dir / "timers.json")
     facts = FactStore(config.facts_file)
+    conversation = Conversation()
     router = CommandRouter(
         config,
         memory,
         protocols,
+        knowledge=wikipedia_answer,
+        conversation=conversation,
         ai_resolver=ai.resolve_url if ai.enabled else None,
         timers=timers,
         facts=facts,
-        knowledge=wikipedia_answer,
     )
     tts = TTS(config)
     listener = VoskListener(config) if voice else None
@@ -358,6 +367,7 @@ def build_assistant(config: Config, voice: bool) -> Assistant:
         listener,
         timers=timers,
         facts=facts,
+        conversation=conversation,
     )
 
 

@@ -18,6 +18,7 @@ from typing import Callable
 
 from audio import normalize
 from config import Config
+from conversation import Conversation
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
 from music import (
@@ -247,6 +248,7 @@ class CommandRouter:
         music: MusicPlayer | None = None,
         reporter: SystemReporter | None = None,
         controller: SystemController | None = None,
+        conversation: Conversation | None = None,
     ) -> None:
         self.config = config
         self.memory = memory
@@ -266,6 +268,8 @@ class CommandRouter:
         self.music = music or MusicPlayer(config)
         self.reporter = reporter or SystemReporter()
         self.controller = controller or SystemController()
+        self.conversation = conversation
+        self.capabilities = self._build_capabilities()
 
     @staticmethod
     def _starts_with(text: str, phrases: tuple[str, ...]) -> bool:
@@ -283,9 +287,16 @@ class CommandRouter:
         if music_result is not None:
             return music_result
 
+        identity_result = self._handle_identity(clean, words)
+        if identity_result is not None:
+            return identity_result
+
         system_result = self._handle_system(clean, words)
         if system_result is not None:
             return system_result
+
+        if self.conversation is not None:
+            self.conversation.note_action("последнюю команду")
 
         if first in {"стоп", "остановись"}:
             # Во время речи это перехватывает speak(); здесь просто молчим.
@@ -554,6 +565,34 @@ class CommandRouter:
         query = " ".join(word for word in words if word not in drop).strip()
         return "" if query in {"на", "в"} else query
 
+    def _build_capabilities(self) -> str:
+        return (
+            "Я умею: telling время и дату; включать музыку, радио, видео и песни; "
+            "ставить таймеры, будильники и напоминания; менять громкость; "
+            "отвечать на вопросы по Википедии и через ИИ; открывать сайты и программы; "
+            "вести протокол разговора и запоминать факты. "
+            "Скажите «пятница, что умеешь» в любой момент."
+        ).replace("telling", "говорить")
+
+    def _handle_identity(
+        self, clean: str, words: list[str]
+    ) -> CommandResult | None:
+        if any(word in words for word in {"умеешь", "умеет", "возможност"}) or clean in {
+            "что ты можешь",
+            "что ты умеешь делать",
+        }:
+            return CommandResult(True, self.capabilities)
+        if clean in {"кто ты", "кто ты такая", "как тебя зовут"}:
+            return CommandResult(
+                True,
+                "Я Friday, ваш голосовой помощник на Raspberry Pi. Зовите меня Пятница.",
+            )
+        if clean in {"привет", "здравствуй", "здравствуйте", "добрый день"}:
+            return CommandResult(True, "Привет! Я Пятница. Чем помочь?")
+        if clean in {"пока", "до свидания", "до встречи", "спасибо", "благодарю"}:
+            return CommandResult(True, "Пока! Я на связи.")
+        return None
+
     def _handle_system(self, clean: str, words: list[str]) -> CommandResult | None:
         if (
             any(word in words for word in {"статус", "состояние"})
@@ -755,9 +794,11 @@ class CommandRouter:
         kind = "alarm" if is_alarm else "timer"
         name = "будильник" if is_alarm else "таймер"
 
+        if self.conversation is not None:
+            self.conversation.note_action("последнюю команду")
+
         if any(
-            word in words
-            for word in {"отмени", "отменить", "убери", "удали", "выключи"}
+            word in words for word in {"отмени", "отменить", "убери", "удали", "выключи"}
         ):
             count = self.timers.cancel_all(kind)
             if count:

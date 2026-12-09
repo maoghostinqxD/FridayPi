@@ -441,6 +441,20 @@ def test_system_temperature(config, opened) -> None:
     assert "51 градусов" in result.spoken
 
 
+def test_identity_commands(config, opened) -> None:
+    router = make_router(config, opened)
+    assert "time" not in router.handle("что умеешь").spoken
+    assert "умею" in router.handle("что умеешь").spoken
+    assert "Friday" in router.handle("кто ты").spoken
+    assert "Пятница" in router.handle("как тебя зовут").spoken
+
+
+def test_local_greeting(config, opened) -> None:
+    result = make_router(config, opened).handle("привет")
+    assert "Пятниц" in result.spoken
+    assert result.ai_query is None
+
+
 def test_reboot_confirmation(config, opened) -> None:
     class FakeController:
         def __init__(self):
