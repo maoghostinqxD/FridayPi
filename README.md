@@ -166,6 +166,8 @@ sudo systemctl disable --now friday  # выключить автозапуск
 | `FRIDAY_RADIO_URL` | пусто | Поток интернет-радио |
 | `FRIDAY_WEATHER_CITY` | `Moscow` | Город для погоды по умолчанию |
 | `FRIDAY_SAPI_VOICE` | `Microsoft Irina Desktop` | Голос Windows SAPI (ПК) |
+| `FRIDAY_SAPI_RATE` | `1` | Скорость голоса (-10…10) |
+| `FRIDAY_SAPI_VOLUME` | `100` | Громкость голоса (0…100) |
 | `FRIDAY_TTS_VOICE` | `ru` | Язык espeak-ng (запасной на Pi) |
 | `FRIDAY_TTS_VARIANT` | `+f3` | Вариант голоса (`+f1`…`+f5` — женские) |
 | `FRIDAY_TTS_RATE` | `145` | Скорость речи |

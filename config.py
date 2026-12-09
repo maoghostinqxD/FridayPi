@@ -78,6 +78,8 @@ class Config:
     tts_amplitude: int = 150
     tts_gap: int = 3
     sapi_voice: str = "Microsoft Irina Desktop"
+    sapi_rate: int = 1
+    sapi_volume: int = 100
 
     ai_enabled: bool = False
     ollama_url: str = "http://127.0.0.1:11434"
@@ -123,6 +125,8 @@ def load_config() -> Config:
         sapi_voice=os.environ.get(
             "FRIDAY_SAPI_VOICE", "Microsoft Irina Desktop"
         ),
+        sapi_rate=_env_int("FRIDAY_SAPI_RATE", 1),
+        sapi_volume=_env_int("FRIDAY_SAPI_VOLUME", 100),
         ai_enabled=_env_bool("FRIDAY_AI_ENABLED", False),
         ollama_url=os.environ.get("FRIDAY_OLLAMA_URL", "http://127.0.0.1:11434"),
         ollama_model=os.environ.get("FRIDAY_OLLAMA_MODEL", "qwen2.5:7b"),

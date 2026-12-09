@@ -41,6 +41,18 @@ def test_no_backend(monkeypatch, config) -> None:
     assert tts.speak("привет") is False
 
 
+def test_ssml_pauses_and_emphasis() -> None:
+    text = TTS._ssml("Привет. Я Пятница, как дела?")
+    assert '<break time="260ms"/>' in text
+    assert '<break time="130ms"/>' in text
+    assert "<emphasis>Пятница</emphasis>" in text
+
+
+def test_ssml_escapes_markup() -> None:
+    text = TTS._ssml("2 < 3 & 4")
+    assert "&lt;" in text and "&amp;" in text
+
+
 def test_sapi_speaker_is_reused(monkeypatch, config) -> None:
     monkeypatch.setattr("tts.sys.platform", "win32")
     monkeypatch.setattr("tts.shutil.which", lambda name: "powershell.exe")

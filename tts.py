@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import atexit
 import base64
+import html
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +21,10 @@ import threading
 from config import Config
 
 logger = logging.getLogger(__name__)
+
+_PAUSE_RE = re.compile(r"([.!?…])\s+")
+_COMMA_RE = re.compile(r",\s+")
+_STRESS_RE = re.compile(r"\b(пятница|Friday|Пятница)\b", re.IGNORECASE)
 
 
 class TTS:
@@ -118,7 +124,7 @@ class TTS:
             return False
         try:
             speaker.stdin.write(
-                base64.b64encode(text.encode("utf-8")) + b"\n"
+                base64.b64encode(self._ssml(text).encode("utf-8")) + b"\n"
             )
             speaker.stdin.flush()
             reply = speaker.stdout.readline()
@@ -135,6 +141,19 @@ class TTS:
         except OSError:
             pass
         return False
+
+    @staticmethod
+    def _ssml(text: str) -> str:
+        """Лёгкая разметка: паузы после знаков и ударение на имени."""
+        escaped = html.escape(text, quote=False)
+        escaped = _PAUSE_RE.sub(
+            r'\1<break time="260ms"/> ', escaped
+        )
+        escaped = _COMMA_RE.sub(r',<break time="130ms"/> ', escaped)
+        escaped = _STRESS_RE.sub(
+            lambda match: f'<emphasis>{match.group(0)}</emphasis>', escaped
+        )
+        return escaped
 
     def _start_speaker(self) -> subprocess.Popen[bytes] | None:
         command = self._speaker_command()
@@ -157,18 +176,25 @@ class TTS:
         if not powershell:
             return None
         voice = self.config.sapi_voice.replace("'", "''")
+        rate = max(-10, min(10, int(self.config.sapi_rate)))
+        volume = max(0, min(100, int(self.config.sapi_volume)))
         script = (
             "Add-Type -AssemblyName System.Speech; "
             "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
             "$names = @($s.GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }); "
             f"if ($names -contains '{voice}') {{ $s.SelectVoice('{voice}') }}; "
+            f"$s.Rate = {rate}; $s.Volume = {volume}; "
             "while ($true) { "
             "$line = [Console]::In.ReadLine(); "
             "if ($null -eq $line) { break }; "
             "if ($line -eq '') { continue }; "
             "$t = [Text.Encoding]::UTF8.GetString("
             "[Convert]::FromBase64String($line)); "
-            "$s.Speak($t); "
+            "$xml = [System.Security.SecurityElement]::Escape($t); "
+            "$ssml = '<speak version=\"1.0\" "
+            "xmlns=\"http://www.w3.org/2001/10/Synthesis\" "
+            "xml:lang=\"ru-RU\">' + $xml + '</speak>'; "
+            "$s.SpeakSsml($ssml); "
             "[Console]::Out.WriteLine('DONE'); [Console]::Out.Flush() }"
         )
         return [
