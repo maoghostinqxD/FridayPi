@@ -29,6 +29,13 @@ def test_follow_up_uses_topic() -> None:
     assert chat.follow_up("расскажи про Марс") is None
 
 
+def test_follow_up_about_cat_breeds() -> None:
+    chat = Conversation(seed=8)
+    chat.respond("расскажи про котов")
+    result = chat.follow_up("а про какой-нибудь конкретный вид")
+    assert result and "сиамская" in result
+
+
 def test_topic_reset() -> None:
     chat = Conversation(seed=5)
     chat.respond("расскажи про чай")

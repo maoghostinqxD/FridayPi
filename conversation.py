@@ -17,6 +17,36 @@ _TOPIC_STOP = {
     "пока",
     "до свидания",
 }
+_FOLLOWUP_WORDS = {
+    "конкретный",
+    "конкретную",
+    "какой-нибудь",
+    "какая-нибудь",
+    "какое-нибудь",
+    "какой",
+    "какая",
+    "какое",
+    "нибудь",
+    "ещё",
+    "еще",
+    "другой",
+    "другая",
+    "другое",
+    "этот",
+    "эта",
+    "эти",
+    "тот",
+    "та",
+    "той",
+    "его",
+    "ее",
+    "их",
+}
+_SUBJECT_WORDS = {
+    "кот", "коты", "котов", "коту", "котами", "котах",
+    "кошка", "кошки", "кошек", "кошках",
+    "собака", "собаки", "собаку", "птица", "птицы", "рыба", "рыбы",
+}
 
 
 class Conversation:
@@ -70,13 +100,45 @@ class Conversation:
         self._last_user = text.strip()
 
     def follow_up(self, text: str) -> str | None:
-        """Ответ на уточнение без повторения темы: «а про его вид?»."""
+        """Уточнение по последней теме без обращения к ИИ."""
         clean = normalize(text)
         if not clean or not self._topic:
             return None
-        if has_enough_topic(clean):
+        words = clean.split()
+        if has_enough_topic(clean) and not any(
+            word in _FOLLOWUP_WORDS for word in words
+        ):
             return None
-        return f"Продолжаю про {self._topic}."
+        topic = self._topic.removeprefix("про ").strip()
+        subject = next(
+            (word for word in topic.split() if word in _SUBJECT_WORDS), None
+        )
+        if subject and any(
+            word.startswith(("вид", "пород", "конкрет")) for word in words
+        ):
+            return self._subject_answer(subject)
+        return f"Продолжаю про {topic}."
+
+    @staticmethod
+    def _subject_answer(subject: str) -> str:
+        cat_fact = "Например, сиамская, мейн-кун, сфинкс и британская кошка."
+        facts = {
+            "кот": cat_fact,
+            "коты": cat_fact,
+            "котов": cat_fact,
+            "коту": cat_fact,
+            "котами": cat_fact,
+            "котах": cat_fact,
+            "кошка": cat_fact,
+            "кошки": cat_fact,
+            "кошек": cat_fact,
+            "кошках": cat_fact,
+            "собака": "Например, корги, хаски, джек-рассел и немецкая овчарка.",
+            "птица": "Например, попугай, канарейка, голубь и ласточка.",
+            "рыба": "Например, золотая рыбка, гуппи, неон и дискус.",
+        }
+        return facts.get(subject, f"Есть несколько конкретных видов: {subject}.")
+
 
     def note_action(self, action: str) -> None:
         with self._lock:
