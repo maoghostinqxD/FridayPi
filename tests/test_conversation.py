@@ -25,7 +25,7 @@ def test_follow_up_uses_topic() -> None:
     chat = Conversation(seed=4)
     chat.respond("расскажи про оперативную память")
     result = chat.follow_up("а про его вид")
-    assert result and "память" in result
+    assert result and "DDR" in result
     assert chat.follow_up("расскажи про Марс") is None
 
 

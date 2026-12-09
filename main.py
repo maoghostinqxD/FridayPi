@@ -91,6 +91,16 @@ class Assistant:
             return "Слушаю."
         if self.protocols.active:
             self.protocols.record("user", command)
+        result = self.router.handle(command)
+        question = result.ai_query
+        if self.conversation is not None:
+            topic_question = question or command
+            fact = self.conversation.fact_for(topic_question)
+            if fact:
+                self.last_response = fact
+                if self.protocols.active:
+                    self.protocols.record("assistant", fact)
+                return fact
         if self._is_repeat(command):
             return self.last_response or "Я ещё ничего не сказала."
         if self.conversation is not None:
@@ -130,11 +140,20 @@ class Assistant:
             ("помолчи", "молчи", "замолчи", "тишина")
         )
 
-    def _facts_note(self) -> str | None:
+    def _fact_note(self) -> str | None:
         facts = self.facts.all() if self.facts else []
-        if not facts:
-            return None
-        return "Известные факты о пользователе: " + "; ".join(facts) + "."
+        parts = []
+        if facts:
+            parts.append("Известные факты о пользователе: " + "; ".join(facts) + ".")
+        if self.conversation is not None:
+            from facts_base import build_fact_prompt, find_topic
+
+            topic = self.conversation.topic
+            if topic:
+                ground = build_fact_prompt(topic)
+                if ground:
+                    parts.append(ground)
+        return " ".join(parts) if parts else None
 
     def _ask_ai(self, question: str, stream_sink=None) -> str:
         if not self.ai.enabled:
@@ -145,7 +164,7 @@ class Assistant:
         try:
             answer = self.ai.ask(
                 self.memory.context(limit=self.config.ai_context_messages),
-                extra_system=self._facts_note(),
+                extra_system=self._fact_note(),
             )
         except AIError as exc:
             self.memory.drop_last()
@@ -162,7 +181,7 @@ class Assistant:
         interrupted = False
         stream = self.ai.ask_stream(
             self.memory.context(limit=self.config.ai_context_messages),
-            extra_system=self._facts_note(),
+            extra_system=self._fact_note(),
         )
         try:
             for delta in stream:

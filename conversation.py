@@ -7,6 +7,7 @@ import re
 import threading
 
 from audio import normalize
+from facts_base import find_topic, get_fact, topic_key
 
 _TOPIC_STOP = {
     "хватит",
@@ -59,6 +60,8 @@ class Conversation:
         self._last_user: str | None = None
         self._last_action: str | None = None
         self._greeted = False
+        self._topic_level = 0
+        self._last_fact: str | None = None
 
     def respond(self, text: str) -> str:
         """Выбирает короткую реплику по смыслу услышанного."""
@@ -91,13 +94,49 @@ class Conversation:
 
     def _remember(self, text: str) -> None:
         clean = normalize(text)
+        topic_keyword = find_topic(clean)
+        if topic_keyword:
+            self._topic = topic_keyword
+            self._topic_level = 0
+            self._last_fact = None
+            self._last_user = text.strip()
+            return
         words = clean.split()
         stop = {"пятниц", "расскажи", "что", "как", "кто", "какой", "какая", "мне"}
         content = [word for word in words if word not in stop]
         if len(content) < 2:
             return
         self._topic = " ".join(content[:6])
+        self._topic_level = 0
+        self._last_fact = None
         self._last_user = text.strip()
+
+    def fact_for(self, text: str) -> str | None:
+        """Локальный факт по теме. Повторные вопросы поднимают уровень."""
+        clean = normalize(text)
+        topic = find_topic(clean)
+        if topic is None:
+            topic = self._topic
+        if not topic:
+            return None
+        is_followup = bool(self._topic) and (
+            topic_key(topic or "") == topic_key(self._topic or "")
+        )
+        level = self._topic_level if is_followup else 0
+        if is_followup:
+            level += 1
+        fact = get_fact(topic, level)
+        if fact is None:
+            return None
+        if fact == self._last_fact:
+            fact = get_fact(topic, level + 1)
+            if fact is None:
+                return None
+            level += 1
+        self._topic = topic
+        self._topic_level = level
+        self._last_fact = fact
+        return fact
 
     def follow_up(self, text: str) -> str | None:
         """Уточнение по последней теме без обращения к ИИ."""
@@ -109,36 +148,7 @@ class Conversation:
             word in _FOLLOWUP_WORDS for word in words
         ):
             return None
-        topic = self._topic.removeprefix("про ").strip()
-        subject = next(
-            (word for word in topic.split() if word in _SUBJECT_WORDS), None
-        )
-        if subject and any(
-            word.startswith(("вид", "пород", "конкрет")) for word in words
-        ):
-            return self._subject_answer(subject)
-        return f"Продолжаю про {topic}."
-
-    @staticmethod
-    def _subject_answer(subject: str) -> str:
-        cat_fact = "Например, сиамская, мейн-кун, сфинкс и британская кошка."
-        facts = {
-            "кот": cat_fact,
-            "коты": cat_fact,
-            "котов": cat_fact,
-            "коту": cat_fact,
-            "котами": cat_fact,
-            "котах": cat_fact,
-            "кошка": cat_fact,
-            "кошки": cat_fact,
-            "кошек": cat_fact,
-            "кошках": cat_fact,
-            "собака": "Например, корги, хаски, джек-рассел и немецкая овчарка.",
-            "птица": "Например, попугай, канарейка, голубь и ласточка.",
-            "рыба": "Например, золотая рыбка, гуппи, неон и дискус.",
-        }
-        return facts.get(subject, f"Есть несколько конкретных видов: {subject}.")
-
+        return self.fact_for(self._topic)
 
     def note_action(self, action: str) -> None:
         with self._lock:
