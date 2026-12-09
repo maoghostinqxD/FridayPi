@@ -83,7 +83,8 @@ class Config:
 
     ai_enabled: bool = False
     ollama_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen2.5:7b"
+    ollama_model: str = "gemma3:4b"
+    ollama_fallback_model: str = "qwen2.5:1.5b"
     ai_timeout: float = 60.0
     ai_keep_alive: str = "24h"
     ai_num_predict: int = 80
@@ -129,7 +130,10 @@ def load_config() -> Config:
         sapi_volume=_env_int("FRIDAY_SAPI_VOLUME", 100),
         ai_enabled=_env_bool("FRIDAY_AI_ENABLED", False),
         ollama_url=os.environ.get("FRIDAY_OLLAMA_URL", "http://127.0.0.1:11434"),
-        ollama_model=os.environ.get("FRIDAY_OLLAMA_MODEL", "qwen2.5:7b"),
+        ollama_model=os.environ.get("FRIDAY_OLLAMA_MODEL", "gemma3:4b"),
+        ollama_fallback_model=os.environ.get(
+            "FRIDAY_OLLAMA_FALLBACK_MODEL", "qwen2.5:1.5b"
+        ),
         ai_timeout=_env_float("FRIDAY_AI_TIMEOUT", 60.0),
         ai_keep_alive=os.environ.get("FRIDAY_AI_KEEP_ALIVE", "24h"),
         ai_num_predict=_env_int("FRIDAY_AI_NUM_PREDICT", 80),

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import logging
 import re
 import threading
 import urllib.error
 import urllib.request
+
+logger = logging.getLogger(__name__)
 
 from config import Config
 
@@ -155,6 +159,34 @@ class OllamaAI:
         ).start()
 
     def _chat(
+        self,
+        messages: list[dict[str, str]],
+        system_prompt: str,
+        extra_system: str | None = None,
+    ) -> str:
+        try:
+            return self._chat_once(messages, system_prompt, extra_system)
+        except AIError:
+            fallback = self.config.ollama_fallback_model.strip()
+            if (
+                fallback
+                and fallback != self.config.ollama_model
+                and self.config.ai_enabled
+            ):
+                logger.info("Пробую резервную модель %s", fallback)
+                original = self.config.ollama_model
+                try:
+                    self.config = dataclasses.replace(
+                        self.config, ollama_model=fallback
+                    )
+                    return self._chat_once(messages, system_prompt, extra_system)
+                finally:
+                    self.config = dataclasses.replace(
+                        self.config, ollama_model=original
+                    )
+            raise
+
+    def _chat_once(
         self,
         messages: list[dict[str, str]],
         system_prompt: str,

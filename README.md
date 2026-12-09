@@ -175,7 +175,8 @@ sudo systemctl disable --now friday  # выключить автозапуск
 |---|---|---|
 | `FRIDAY_AI_ENABLED` | `0` | Включить ИИ (Ollama) |
 | `FRIDAY_OLLAMA_URL` | `http://127.0.0.1:11434` | Адрес Ollama на ПК в LAN |
-| `FRIDAY_OLLAMA_MODEL` | `qwen2.5:7b` | Имя модели на ПК |
+| `FRIDAY_OLLAMA_MODEL` | `gemma3:4b` | Умная модель для ответов вне базы фактов |
+| `FRIDAY_OLLAMA_FALLBACK_MODEL` | `qwen2.5:1.5b` | Резервная модель |
 | `FRIDAY_AI_TIMEOUT` | `60` | Таймаут запроса, сек |
 | `FRIDAY_AI_KEEP_ALIVE` | `24h` | Сколько держать модель в памяти ПК |
 | `FRIDAY_AI_NUM_PREDICT` | `80` | Максимум токенов ответа |
@@ -223,15 +224,17 @@ New-NetFirewallRule -DisplayName "Ollama 11434" -Direction Inbound -Protocol TCP
 ```ini
 FRIDAY_AI_ENABLED=1
 FRIDAY_OLLAMA_URL=http://192.168.1.100:11434   # IP вашего ПК
-FRIDAY_OLLAMA_MODEL=qwen2.5:1.5b
+FRIDAY_OLLAMA_MODEL=gemma3:4b
 ```
 
 Проверка с Pi: `curl http://192.168.1.100:11434/api/tags`. Если ИИ недоступен,
 Friday скажет об этом и продолжит работать с обычными командами.
 
-Модель выбирается в `FRIDAY_OLLAMA_MODEL`. На слабом ПК без GPU `qwen2.5:1.5b`
-отвечает примерно за 3 с, `qwen3.5:4b` — примерно за 16 с, поэтому по умолчанию
-стоит быстрая 1.5B. Для более умных ответов нужен более мощный сервер/GPU.
+Модель выбирается в `FRIDAY_OLLAMA_MODEL`. По умолчанию `gemma3:4b`: на тестовых
+вопросах она отвечает корректно («гравитация — сила притяжения», «небо голубое
+из-за рассеяния»), в то время как `qwen2.5:1.5b` выдавала бессмыслицу. Gemma
+медленнее (~8 с против ~2 с на полном ответе), но с потоковой озвучкой первые
+слова звучат раньше. Резервная модель — `FRIDAY_OLLAMA_FALLBACK_MODEL`.
 
 ## Команды
 
