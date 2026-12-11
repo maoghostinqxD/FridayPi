@@ -97,6 +97,7 @@ class Config:
     weather_city: str = "Moscow"
     alsa_mixer: str = "Master"
     browser_binary: str = ""
+    tts_url: str = ""
     music_dir: Path = PROJECT_DIR / "music"
     radio_url: str = ""
 
@@ -147,6 +148,7 @@ def load_config() -> Config:
         weather_city=os.environ.get("FRIDAY_WEATHER_CITY", "Moscow"),
         alsa_mixer=os.environ.get("FRIDAY_ALSA_MIXER", "Master"),
         browser_binary=os.environ.get("FRIDAY_BROWSER", ""),
+        tts_url=os.environ.get("FRIDAY_TTS_URL", "").rstrip("/"),
         music_dir=_env_path("FRIDAY_MUSIC_DIR", PROJECT_DIR / "music"),
         radio_url=os.environ.get("FRIDAY_RADIO_URL", ""),
     )

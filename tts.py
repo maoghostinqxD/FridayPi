@@ -40,6 +40,8 @@ class TTS:
         atexit.register(self.close)
 
     def backend(self) -> str:
+        if self.config.tts_url:
+            return "remote"
         if sys.platform.startswith("win"):
             if shutil.which("powershell") or shutil.which("pwsh"):
                 return "sapi"
@@ -67,6 +69,8 @@ class TTS:
         if not text:
             return False
         backend = self.backend()
+        if backend == "remote":
+            return self._speak_remote(text)
         if backend == "sapi":
             return self._speak_sapi(text)
         if backend == "speechd":
@@ -112,6 +116,58 @@ class TTS:
 
     def close(self) -> None:
         self.stop()
+
+    def _speak_remote(self, text: str) -> bool:
+        """Живой голос с ПК: получаем WAV и играем его через ALSA/aplay."""
+        import json
+        import tempfile
+        import urllib.request
+
+        payload = json.dumps({"text": text}).encode("utf-8")
+        request = urllib.request.Request(
+            self.config.tts_url + "/speak",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(
+                request, timeout=max(30, self.config.ai_timeout)
+            ) as response:
+                audio = response.read()
+        except (OSError, urllib.error.URLError) as exc:
+            logger.warning("Удалённый TTS недоступен: %s", exc)
+            return False
+        if not audio:
+            return False
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
+            handle.write(audio)
+            path = handle.name
+        try:
+            player = shutil.which("aplay") or shutil.which("paplay")
+            if not player:
+                return False
+            with self._lock:
+                self._process = subprocess.Popen(
+                    [player, "-q", path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                process = self._process
+            code = process.wait(timeout=120)
+            return code == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+        finally:
+            with self._lock:
+                if self._process is process:
+                    self._process = None
+            try:
+                import os
+
+                os.unlink(path)
+            except OSError:
+                pass
 
     # --- Windows SAPI: один процесс на все предложения ---
 

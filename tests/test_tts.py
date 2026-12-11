@@ -2,7 +2,14 @@
 
 import base64
 
+import dataclasses
+
 from tts import TTS
+
+
+def test_backend_remote(monkeypatch, config) -> None:
+    config = dataclasses.replace(config, tts_url="http://192.168.0.102:11435")
+    assert TTS(config).backend() == "remote"
 
 
 def test_backend_windows(monkeypatch, config) -> None:
