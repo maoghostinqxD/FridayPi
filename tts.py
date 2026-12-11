@@ -40,6 +40,8 @@ class TTS:
         atexit.register(self.close)
 
     def backend(self) -> str:
+        if shutil.which("RHVoice-client") and sys.platform.startswith("linux"):
+            return "rhvoice"
         if self.config.tts_url:
             return "remote"
         if sys.platform.startswith("win"):
@@ -69,6 +71,8 @@ class TTS:
         if not text:
             return False
         backend = self.backend()
+        if backend == "rhvoice":
+            return self._speak_rhvoice(text)
         if backend == "remote":
             return self._speak_remote(text)
         if backend == "sapi":
@@ -116,6 +120,56 @@ class TTS:
 
     def close(self) -> None:
         self.stop()
+
+    def _speak_rhvoice(self, text: str) -> bool:
+        """RHVoice: женский голос локально на Pi, WAV в stdout -> aplay."""
+        import tempfile
+
+        binary = shutil.which("RHVoice-client")
+        if not binary:
+            return False
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
+            path = handle.name
+        try:
+            with open(path, "wb") as out:
+                with self._lock:
+                    self._process = subprocess.Popen(
+                        [
+                            binary,
+                            "-s", self.config.rhvoice_voice,
+                            "-r", "0.1",
+                        ],
+                        stdin=subprocess.PIPE,
+                        stdout=out,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    process.stdin.write(text.encode("utf-8"))
+                    process.stdin.close()
+                code = process.wait(timeout=60)
+            if code != 0:
+                return False
+            player = shutil.which("aplay") or shutil.which("paplay")
+            with self._lock:
+                self._process = subprocess.Popen(
+                    [player, "-q", path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                process = self._process
+            return process.wait(timeout=120) == 0
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.warning("RHVoice: %s", exc)
+            return False
+        finally:
+            with self._lock:
+                if self._process is process:
+                    self._process = None
+            try:
+                import os
+
+                os.unlink(path)
+            except OSError:
+                pass
 
     def _speak_remote(self, text: str) -> bool:
         """Живой голос с ПК: получаем WAV и играем его через ALSA/aplay."""

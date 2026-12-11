@@ -98,6 +98,7 @@ class Config:
     alsa_mixer: str = "Master"
     browser_binary: str = ""
     tts_url: str = ""
+    rhvoice_voice: str = "anna"
     music_dir: Path = PROJECT_DIR / "music"
     radio_url: str = ""
 
@@ -149,6 +150,7 @@ def load_config() -> Config:
         alsa_mixer=os.environ.get("FRIDAY_ALSA_MIXER", "Master"),
         browser_binary=os.environ.get("FRIDAY_BROWSER", ""),
         tts_url=os.environ.get("FRIDAY_TTS_URL", "").rstrip("/"),
+        rhvoice_voice=os.environ.get("FRIDAY_RHVOICE_VOICE", "anna"),
         music_dir=_env_path("FRIDAY_MUSIC_DIR", PROJECT_DIR / "music"),
         radio_url=os.environ.get("FRIDAY_RADIO_URL", ""),
     )

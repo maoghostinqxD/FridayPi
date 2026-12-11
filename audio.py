@@ -153,6 +153,7 @@ class VoskListener:
                     if recognizer.AcceptWaveform(raw):
                         text = json.loads(recognizer.Result()).get("text", "").strip()
                         if text:
+                            logger.info('HEARD: %s', text)
                             logger.info('Услышал: "%s"', text)
                         if text and not (
                             self._stop_announced

@@ -7,6 +7,12 @@ import dataclasses
 from tts import TTS
 
 
+def test_backend_rhvoice(monkeypatch, config) -> None:
+    monkeypatch.setattr("tts.sys.platform", "linux")
+    monkeypatch.setattr("tts.shutil.which", lambda name: "/usr/bin/RHVoice-client" if name == "RHVoice-client" else None)
+    assert TTS(config).backend() == "rhvoice"
+
+
 def test_backend_remote(monkeypatch, config) -> None:
     config = dataclasses.replace(config, tts_url="http://192.168.0.102:11435")
     assert TTS(config).backend() == "remote"
