@@ -97,27 +97,60 @@ class VoskListener:
         if self._error is not None:
             raise AudioError(f"Аудиопоток остановлен: {self._error}")
 
+    @staticmethod
+    def _downsample(data: bytes, src: int, dst: int) -> bytes:
+        """Линейный resample int16 на чистом Python, без audioop."""
+        if src == dst:
+            return data
+        import array
+
+        samples = array.array("h")
+        samples.frombytes(data)
+        if not samples:
+            return b""
+        ratio = src / dst
+        out = array.array("h")
+        for index in range(int(len(samples) / ratio)):
+            pos = index * ratio
+            left = int(pos)
+            right = min(left + 1, len(samples) - 1)
+            fraction = pos - left
+            value = samples[left] * (1 - fraction) + samples[right] * fraction
+            out.append(int(max(-32768, min(32767, value))))
+        return out.tobytes()
+
     def _worker(self) -> None:
         try:
             import sounddevice as sd
             import vosk
 
+            device_rate = self.config.device_sample_rate
+            target_rate = self.config.sample_rate
+            ratio = device_rate / target_rate
+
             logger.info("Загружаю Vosk-модель: %s", self.config.model_dir)
             model = vosk.Model(str(self.config.model_dir))
-            recognizer = vosk.KaldiRecognizer(model, self.config.sample_rate)
+            recognizer = vosk.KaldiRecognizer(model, target_rate)
             with sd.RawInputStream(
-                samplerate=self.config.sample_rate,
+                samplerate=device_rate,
                 blocksize=self.config.block_size,
                 dtype="int16",
                 channels=1,
             ) as stream:
-                logger.info("Микрофон открыт, слушаю...")
+                logger.info(
+                    "Микрофон открыт (%s Гц → Vosk %s Гц), слушаю...",
+                    device_rate,
+                    target_rate,
+                )
                 self._ready.set()
                 while not self._stop.is_set():
                     data, overflowed = stream.read(self.config.block_size)
                     if overflowed:
                         logger.warning("Переполнение аудиобуфера")
-                    if recognizer.AcceptWaveform(bytes(data)):
+                    raw = bytes(data)
+                    if ratio != 1:
+                        raw = self._downsample(raw, device_rate, target_rate)
+                    if recognizer.AcceptWaveform(raw):
                         text = json.loads(recognizer.Result()).get("text", "").strip()
                         if text and not (
                             self._stop_announced

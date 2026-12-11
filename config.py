@@ -66,7 +66,8 @@ class Config:
     notes_file: Path = PROJECT_DIR / "data" / "notes.txt"
 
     sample_rate: int = 16000
-    block_size: int = 8000
+    device_sample_rate: int = 48000
+    block_size: int = 32000
 
     wake_word_stem: str = "пятниц"
     stop_word: str = "стоп"
@@ -115,7 +116,8 @@ def load_config() -> Config:
         protocol_dir=_env_path("FRIDAY_PROTOCOL_DIR", PROJECT_DIR / "protocols"),
         notes_file=_env_path("FRIDAY_NOTES_FILE", PROJECT_DIR / "data" / "notes.txt"),
         sample_rate=_env_int("FRIDAY_SAMPLE_RATE", 16000),
-        block_size=_env_int("FRIDAY_BLOCK_SIZE", 8000),
+        device_sample_rate=_env_int("FRIDAY_DEVICE_SAMPLE_RATE", 48000),
+        block_size=_env_int("FRIDAY_BLOCK_SIZE", 32000),
         wake_word_stem=os.environ.get("FRIDAY_WAKE_WORD_STEM", "пятниц"),
         stop_word=os.environ.get("FRIDAY_STOP_WORD", "стоп"),
         tts_voice=os.environ.get("FRIDAY_TTS_VOICE", "ru"),
