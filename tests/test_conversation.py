@@ -43,6 +43,15 @@ def test_topic_reset() -> None:
     assert chat.topic is None
 
 
+def test_new_question_does_not_reuse_old_topic() -> None:
+    chat = Conversation(seed=9)
+    chat.respond("расскажи про чай")
+    assert chat.fact_for("привет") is None
+    assert chat.fact_for("время") is None
+    assert chat.fact_for("сколько времени") is None
+    assert chat.fact_for("пятница, время") is None
+
+
 def test_last_action_undo() -> None:
     chat = Conversation(seed=6)
     chat.note_action("таймер")

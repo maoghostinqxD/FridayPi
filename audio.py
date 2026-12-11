@@ -152,6 +152,8 @@ class VoskListener:
                         raw = self._downsample(raw, device_rate, target_rate)
                     if recognizer.AcceptWaveform(raw):
                         text = json.loads(recognizer.Result()).get("text", "").strip()
+                        if text:
+                            logger.info('Услышал: "%s"', text)
                         if text and not (
                             self._stop_announced
                             and is_stop_command(text, self.config.stop_word)

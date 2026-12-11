@@ -112,15 +112,15 @@ class Conversation:
         self._last_user = text.strip()
 
     def fact_for(self, text: str) -> str | None:
-        """Локальный факт по теме. Повторные вопросы поднимают уровень."""
+        """Локальный факт только если в фразе есть известная тема."""
         clean = normalize(text)
         topic = find_topic(clean)
         if topic is None:
-            topic = self._topic
-        if not topic:
+            # Новая фраза без темы НЕ должна отвечать старой темой.
+            # Явное уточнение обрабатывает follow_up().
             return None
         is_followup = bool(self._topic) and (
-            topic_key(topic or "") == topic_key(self._topic or "")
+            topic_key(topic) == topic_key(self._topic)
         )
         level = self._topic_level if is_followup else 0
         if is_followup:

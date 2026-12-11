@@ -123,6 +123,7 @@ class Assistant:
         if response and self.protocols.active:
             self.protocols.record("assistant", response)
         if response:
+            logger.info('Ответ: "%s"', response)
             self.last_response = response
         return response
 
