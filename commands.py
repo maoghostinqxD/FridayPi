@@ -174,6 +174,43 @@ def open_path(path: Path) -> None:
         )
 
 
+def open_url(url: str, config: Config | None = None) -> bool:
+    """Открывает ссылку, не блокируя ассистента (важно на Pi)."""
+    if sys.platform.startswith("win"):
+        return bool(webbrowser.open(url))
+    preferred = config.browser_binary if config is not None else ""
+    candidates = [preferred] if preferred else []
+    candidates.extend(
+        ("chromium-browser", "chromium", "firefox-esr", "firefox", "xdg-open")
+    )
+    for binary in candidates:
+        if shutil.which(binary):
+            try:
+                subprocess.Popen(
+                    [binary, url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return True
+            except OSError:
+                continue
+    return False
+
+
+def close_browser() -> bool:
+    """Закрывает браузер, если он был открыт Friday."""
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.run(["taskkill", "/F", "/IM", "chrome.exe"], capture_output=True)
+        else:
+            subprocess.run(["pkill", "-f", "chromium"], capture_output=True)
+            subprocess.run(["pkill", "-f", "firefox"], capture_output=True)
+        return True
+    except OSError:
+        return False
+
+
 def _http_get(url: str, timeout: float = 10.0) -> str:
     with urllib.request.urlopen(url, timeout=timeout) as response:
         return response.read().decode("utf-8", errors="replace")
@@ -204,7 +241,7 @@ def open_program(kind: str, config: Config) -> bool:
         open_path(config.notes_file)
         return True
     if kind == "browser":
-        return bool(webbrowser.open("https://www.google.com"))
+        return bool(open_url("https://www.google.com", config))
     if kind == "calculator":
         candidates = (
             ["calc"]
@@ -235,7 +272,7 @@ class CommandRouter:
         config: Config,
         memory: Memory,
         protocols: ProtocolRecorder,
-        url_opener: Callable[[str], object] = webbrowser.open,
+        url_opener: Callable[[str], object] = open_url,
         path_opener: Callable[[Path], object] = open_path,
         now: Callable[[], datetime] = datetime.now,
         http_get: Callable[[str], str] = _http_get,
@@ -253,7 +290,7 @@ class CommandRouter:
         self.config = config
         self.memory = memory
         self.protocols = protocols
-        self.url_opener = url_opener
+        self.url_opener = url_opener or (lambda url: open_url(url, config))
         self.path_opener = path_opener
         self.now = now
         self.http_get = http_get
@@ -318,17 +355,22 @@ class CommandRouter:
         if knowledge_result is not None:
             return knowledge_result
 
-        if first in {
-            "открой",
-            "откройте",
-            "запусти",
-            "запустите",
-            "включи",
-            "включите",
-            "open",
-            "start",
-            "launch",
-        }:
+        if any(
+            word in words
+            for word in {"закрой", "выключи", "погаси", "close", "stop"}
+        ) and any(
+            word in words
+            for word in {"ютуб", "браузер", "сайт", "видео", "youtube", "chrome"}
+        ):
+            return CommandResult(
+                True,
+                "Закрываю браузер." if close_browser() else "Не нашла браузер.",
+            )
+
+        if any(
+            word in words
+            for word in {"открой", "откройте", "запусти", "запустите", "включи", "включите", "open", "start", "launch"}
+        ):
             parts = raw.split(maxsplit=1)
             target = self._strip_fillers(parts[1] if len(parts) > 1 else "")
             if not target:

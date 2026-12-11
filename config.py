@@ -95,6 +95,7 @@ class Config:
     follow_up_seconds: int = 8
     weather_city: str = "Moscow"
     alsa_mixer: str = "Master"
+    browser_binary: str = ""
     music_dir: Path = PROJECT_DIR / "music"
     radio_url: str = ""
 
@@ -143,6 +144,7 @@ def load_config() -> Config:
         follow_up_seconds=_env_int("FRIDAY_FOLLOW_UP_SECONDS", 8),
         weather_city=os.environ.get("FRIDAY_WEATHER_CITY", "Moscow"),
         alsa_mixer=os.environ.get("FRIDAY_ALSA_MIXER", "Master"),
+        browser_binary=os.environ.get("FRIDAY_BROWSER", ""),
         music_dir=_env_path("FRIDAY_MUSIC_DIR", PROJECT_DIR / "music"),
         radio_url=os.environ.get("FRIDAY_RADIO_URL", ""),
     )

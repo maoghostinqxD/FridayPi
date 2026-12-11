@@ -33,7 +33,7 @@ if command -v apt-get >/dev/null 2>&1; then
   step "Системные пакеты"
   $SUDO apt-get update -qq
   $SUDO apt-get install -y -qq espeak-ng portaudio19-dev python3-venv \
-    python3-pip unzip curl alsa-utils mpv
+    python3-pip unzip curl alsa-utils mpv chromium-browser
   ok "основные пакеты установлены"
 
   step "RHVoice (необязательно, если недоступен — espeak-ng)"
