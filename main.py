@@ -304,6 +304,8 @@ class Assistant:
             print("Friday слушает. Скажите «Пятница, ...». Ctrl+C — выход.")
         else:
             ui.banner(voice=True)
+        # Дать понять, что Friday проснулась и можно говорить.
+        self.tts.speak("Пятница на связи. Слушаю вас.")
         follow_up_until = 0.0
         try:
             while True:
