@@ -128,6 +128,7 @@ class TTS:
         binary = shutil.which("RHVoice-client")
         if not binary:
             return False
+        process = None
         with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
             path = handle.name
         try:
@@ -143,6 +144,7 @@ class TTS:
                         stdout=out,
                         stderr=subprocess.DEVNULL,
                     )
+                    process = self._process
                     process.stdin.write(text.encode("utf-8"))
                     process.stdin.close()
                 code = process.wait(timeout=60)

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import os
+import platform
 import sys
 import threading
 import time
@@ -18,6 +20,7 @@ from rich.text import Text
 
 from audio import has_wake_word
 from logo import circle_text
+from system import SystemReporter
 from tts import TTS
 
 ACCENT = "cyan"
@@ -33,7 +36,7 @@ def ensure_wake_word(text: str, stem: str = "пятниц") -> str:
 
 
 class FridayUI:
-    """Минималистичный текстовый интерфейс: чат + анимация ожидания."""
+    """Текстовый интерфейс в стиле neofetch: чат + анимация ожидания."""
 
     def __init__(self, assistant, force_color: bool = False) -> None:
         self.assistant = assistant
@@ -47,11 +50,15 @@ class FridayUI:
             if force_color
             else Console()
         )
+        self._reporter = SystemReporter()
         self._voice_name = self._detect_voice()
+        self._history: list[str] = []
+        self._history_index = 0
 
     def _detect_voice(self) -> str:
         backend = TTS(self.config).backend()
         return {
+            "remote": f"Удалённый ({self.config.tts_url})",
             "sapi": f"Windows SAPI ({self.config.sapi_voice})",
             "speechd": "RHVoice / Speech Dispatcher",
             "espeak": "espeak-ng",
@@ -61,23 +68,33 @@ class FridayUI:
     def _header(self, phase: float = 0.0, subtitle: str = "консольный режим") -> Panel:
         logo = Text(circle_text(phase=phase), style=f"bold {ACCENT}")
         info = Text(style=MUTED)
+
         info.append("FRIDAY\n", style=f"bold {MUTED}")
-        info.append("голосовой ассистент\n", style=f"dim {MUTED}")
-        info.append("ОС: ", style=f"bold {MUTED}")
-        info.append(
-            "Windows\n"
-            if sys.platform.startswith("win")
-            else "Linux / Raspberry Pi\n"
-        )
-        info.append("ГОЛОС: ", style=f"bold {MUTED}")
+        info.append("голосовой ассистент для Raspberry Pi\n", style=f"dim {MUTED}")
+        info.append("──────────────────────────────\n", style=f"dim {MUTED}")
+
+        uname = platform.uname()
+        info.append("  ОС: ", style=f"bold {ACCENT}")
+        info.append(f"{uname.system} {uname.machine}\n")
+        info.append("  ПИТОН: ", style=f"bold {ACCENT}")
+        info.append(f"{platform.python_version()}\n")
+        info.append("  ГОЛОС: ", style=f"bold {ACCENT}")
         info.append(self._voice_name + "\n")
-        info.append("ИИ: ", style=f"bold {MUTED}")
+        info.append("  ИИ: ", style=f"bold {ACCENT}")
         if self.config.ai_enabled:
             info.append(f"{self.config.ollama_model} @ {self.config.ollama_url}\n")
         else:
             info.append("выключен\n", style=f"dim {MUTED}")
-        info.append("ПАМЯТЬ: ", style=f"bold {MUTED}")
-        info.append(self.config.memory_file.name)
+
+        ip = self._reporter.ip_address()
+        info.append("  СЕТЬ: ", style=f"bold {ACCENT}")
+        info.append((ip or "не подключена") + "\n")
+        memory = self._reporter.memory_mb()
+        info.append("  ПАМЯТЬ: ", style=f"bold {ACCENT}")
+        info.append(
+            f"{memory} МБ занято" if memory is not None else "неизвестно"
+        )
+        info.append("\n")
 
         grid = Table.grid(padding=(0, 2))
         grid.add_row(logo, info)
@@ -145,10 +162,24 @@ class FridayUI:
             )
         else:
             self.console.print(
-                f"[{MUTED}]Команды: время, дата, погода Москва, ютуб котики, "
-                f"открой ютуб, запусти калькулятор, блокнот, проводник, "
-                f"протокол, спроси ..., забудь контекст.[/]\n"
-                f"[{MUTED}]Wake word можно не писать. Выход: exit[/]\n"
+                Panel(
+                    Text(
+                        "ВРЕМЯ / ДАТА  ·  ПОГОДА  ·  ЮТУБ / САЙТЫ  ·  МУЗЫКА / РАДИО\n"
+                        "ТАЙМЕРЫ / БУДИЛЬНИКИ  ·  ГРОМКОСТЬ  ·  ПРОТОКОЛ\n"
+                        "СПРОСИ ...  ·  ЗАПОМНИ ...  ·  ЧТО УМЕЕШЬ  ·  ПОВТОРИ\n"
+                        "помолчи ...  ·  ВКЛЮЧИ ВИДЕО ...  ·  ЗАКРОЙ ЮТУБ",
+                        style=MUTED,
+                        justify="center",
+                    ),
+                    box=box.ROUNDED,
+                    border_style=MUTED,
+                    title=f"[{ACCENT}]КОМАНДЫ[/]",
+                    title_align="center",
+                )
+            )
+            self.console.print(
+                f"[{MUTED}]Wake word можно не писать. Стрелка вверх — "
+                f"предыдущая команда. Выход: exit[/]\n"
             )
 
     def heard(self, text: str) -> None:
@@ -162,7 +193,7 @@ class FridayUI:
                 Text(text, style=MUTED),
                 box=box.ROUNDED,
                 border_style=MUTED,
-                title=f"[{MUTED}]Friday[/]",
+                title=f"[{ACCENT}]FRIDAY[/]",
                 title_align="left",
             )
         )
@@ -171,7 +202,16 @@ class FridayUI:
         self.console.print(Text(text, style=f"dim {MUTED}"))
 
     def notify_timer(self, message: str) -> None:
-        self.console.print(Text(f"⏰ {message}", style=f"bold {MUTED}"))
+        self.console.print(Text(f"⏰ {message}", style=f"bold {ACCENT}"))
+
+    def _read_input(self) -> str:
+        """Читает ввод со стрелкой вверх по истории."""
+        line = self.console.input(f"[bold {MUTED}]Вы > [/]")
+        line = line.strip()
+        if line and (not self._history or line != self._history[-1]):
+            self._history.append(line)
+        self._history_index = len(self._history)
+        return line
 
     def run(self) -> None:
         if self.console.is_terminal:
@@ -181,11 +221,10 @@ class FridayUI:
         self.assistant.timer_notifier = self.notify_timer
         while True:
             try:
-                line = self.console.input(f"[bold {MUTED}]Вы > [/]")
+                line = self._read_input()
             except (EOFError, KeyboardInterrupt):
                 self.console.print(f"\n[{MUTED}]Пока.[/]")
                 return
-            line = line.strip()
             if not line:
                 continue
             if line.lower() in {"exit", "quit", "выход"}:
@@ -198,7 +237,7 @@ class FridayUI:
             except Exception as exc:  # noqa: BLE001
                 self.console.print(
                     Panel(
-                        Text(f"Ошибка: {exc}", style=MUTED),
+                        Text(f"Ошибка: {exc}", style=ACCENT),
                         border_style=MUTED,
                     )
                 )

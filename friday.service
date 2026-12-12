@@ -1,6 +1,6 @@
 [Unit]
 Description=Friday voice assistant (Vosk + espeak-ng)
-After=sound.target network-online.target
+After=sound.target pipewire.service network-online.target
 Wants=network-online.target
 
 [Service]
@@ -9,6 +9,7 @@ User=__USER__
 WorkingDirectory=__PROJECT_DIR__
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHONIOENCODING=utf-8
+Environment=XDG_RUNTIME_DIR=/run/user/1000
 ExecStart=__PROJECT_DIR__/.venv/bin/python __PROJECT_DIR__/main.py --no-ui
 Restart=always
 RestartSec=5
