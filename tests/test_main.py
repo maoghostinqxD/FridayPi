@@ -50,6 +50,19 @@ def test_command_with_wake_word(config) -> None:
     assert answer == "Сейчас 14 часов 5 минут."
 
 
+def test_time_variants_are_local(config) -> None:
+    assistant = make_assistant(config)
+    for phrase in (
+        "пятница, сколько время",
+        "пятница, сколько времени",
+        "пятница, который час",
+        "пятница, что время",
+    ):
+        answer = assistant.process(phrase)
+        assert answer and answer.startswith("Сейчас"), phrase
+
+
+
 def test_ai_disabled(config) -> None:
     answer = make_assistant(config).process("пятница, спроси кто ты")
     assert "ИИ выключен" in answer

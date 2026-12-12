@@ -88,31 +88,8 @@ class Assistant:
             return "Слушаю."
         if self.protocols.active:
             self.protocols.record("user", command)
-        # Сначала проверяем уточнение по уже сохранённой теме,
-        # затем запоминаем новую тему из фразы.
-        is_followup = (
-            self.conversation is not None
-            and self.conversation.is_followup(command)
-        )
-        if is_followup:
-            fact = self.conversation.follow_up(command)
-            if fact:
-                self.last_response = fact
-                if self.protocols.active:
-                    self.protocols.record("assistant", fact)
-                return fact
-        if self.conversation is not None:
-            self.conversation.respond(command)
-        result = self.router.handle(command)
-        question = result.ai_query
-        if self.conversation is not None:
-            topic_question = question or command
-            fact = self.conversation.fact_for(topic_question)
-            if fact:
-                self.last_response = fact
-                if self.protocols.active:
-                    self.protocols.record("assistant", fact)
-                return fact
+
+        # 1. Локальные «управляющие» команды — до роутера и без ИИ.
         if self._is_repeat(command):
             return self.last_response or "Я ещё ничего не сказала."
         if self.listener is not None and self._is_mute(command):
@@ -121,19 +98,31 @@ class Assistant:
             message = f"Молчу: {format_duration(seconds)}."
             self.last_response = message
             return message
+
+        # 2. Локальная база фактов / уточнения.
+        if self.conversation is not None:
+            if self.conversation.is_followup(command):
+                fact = self.conversation.follow_up(command)
+                if fact:
+                    self.last_response = fact
+                    if self.protocols.active:
+                        self.protocols.record("assistant", fact)
+                    return fact
+            fact = self.conversation.fact_for(command)
+            if fact:
+                self.last_response = fact
+                if self.protocols.active:
+                    self.protocols.record("assistant", fact)
+                return fact
+
+        # 3. Единственный проход по роутеру.
         result = self.router.handle(command)
         if result.ai_query is not None:
             response = self._ask_ai(result.ai_query, stream_sink)
         elif result.handled:
             response = result.spoken
         else:
-            # Неизвестная команда: может быть уточнение по последней теме.
-            follow_up = (
-                self.conversation.follow_up(command)
-                if self.conversation is not None
-                else None
-            )
-            response = follow_up or self._ask_ai(command, stream_sink)
+            response = self._ask_ai(command, stream_sink)
         if response and self.protocols.active:
             self.protocols.record("assistant", response)
         if response:

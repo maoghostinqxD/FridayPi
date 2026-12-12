@@ -334,11 +334,22 @@ class CommandRouter:
                 return CommandResult(True, "Что открыть?")
             return self._open_target(target)
 
-        if self._starts_with(clean, ("время", "сколько времени", "который час")):
+        if self._starts_with(
+            clean,
+            (
+                "время",
+                "сколько времени",
+                "сколько время",
+                "который час",
+                "что время",
+                "скажи время",
+            ),
+        ):
             return CommandResult(True, format_time(self.now()))
 
         if self._starts_with(
-            clean, ("дата", "какое сегодня число", "какой сегодня день")
+            clean,
+            ("дата", "какое сегодня число", "какой сегодня день", "число"),
         ):
             return CommandResult(True, format_date(self.now()))
 
