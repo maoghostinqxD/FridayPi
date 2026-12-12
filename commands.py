@@ -22,7 +22,6 @@ from audio import normalize
 from config import Config
 from conversation import Conversation
 from facts_base import find_topic
-from knowledge import wikipedia_answer
 from memory import FactStore, Memory
 from numerals import parse_duration, parse_number, plural
 from protocols import ProtocolRecorder
@@ -97,33 +96,6 @@ _OPEN_FILLERS = {
     "программу",
     "программа",
     "приложение",
-}
-
-_KNOWLEDGE_PREFIXES = (
-    "расскажи про ",
-    "расскажи о ",
-    "расскажи об ",
-    "что такое ",
-    "кто такой ",
-    "кто такая ",
-    "кто такие ",
-    "объясни ",
-)
-
-_CONTEXT_WORDS = {
-    "его",
-    "ее",
-    "их",
-    "это",
-    "этот",
-    "эта",
-    "эти",
-    "тот",
-    "та",
-    "той",
-    "того",
-    "ей",
-    "ему",
 }
 
 _MUSIC_RESERVED = (
@@ -208,11 +180,6 @@ def close_browser() -> bool:
         return False
 
 
-def knowledge_has_local_topic(text: str) -> bool:
-    """Тема есть в локальной базе — Википедию не дёргаем."""
-    return find_topic(text) is not None
-
-
 def _http_get(url: str, timeout: float = 10.0) -> str:
     with urllib.request.urlopen(url, timeout=timeout) as response:
         return response.read().decode("utf-8", errors="replace")
@@ -283,7 +250,6 @@ class CommandRouter:
         volume: VolumeController | None = None,
         timers: TimerManager | None = None,
         facts: FactStore | None = None,
-        knowledge: Callable[[str], str | None] | None = None,
         reporter: SystemReporter | None = None,
         controller: SystemController | None = None,
         conversation: Conversation | None = None,
@@ -302,7 +268,6 @@ class CommandRouter:
         self.volume = volume or VolumeController(config)
         self.timers = timers
         self.facts = facts
-        self.knowledge = knowledge
         self.reporter = reporter or SystemReporter()
         self.controller = controller or SystemController()
         self.conversation = conversation
@@ -346,13 +311,6 @@ class CommandRouter:
         facts_result = self._handle_facts(raw, words)
         if facts_result is not None:
             return facts_result
-
-        # Википедия работает только как fallback для тем вне локальной базы.
-        # fact_for() в main.py обрабатывает известные темы мгновенно.
-        if not knowledge_has_local_topic(clean):
-            knowledge_result = self._handle_knowledge(clean)
-            if knowledge_result is not None:
-                return knowledge_result
 
         if any(
             word in words
@@ -585,23 +543,6 @@ class CommandRouter:
             self.facts.clear()
             return CommandResult(True, "Забыла все факты.")
         return None
-
-    def _handle_knowledge(self, clean: str) -> CommandResult | None:
-        if self.knowledge is None:
-            return None
-        query = ""
-        for prefix in _KNOWLEDGE_PREFIXES:
-            if clean.startswith(prefix):
-                query = clean[len(prefix):].strip()
-                break
-        if not query:
-            return None
-        if any(word in _CONTEXT_WORDS for word in query.split()):
-            return None
-        answer = self.knowledge(query)
-        if not answer:
-            return None
-        return CommandResult(True, answer)
 
     def _handle_volume(self, words: list[str]) -> CommandResult | None:
         if "громче" in words:

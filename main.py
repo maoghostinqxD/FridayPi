@@ -319,8 +319,9 @@ class Assistant:
             print("Friday слушает. Скажите «Пятница, ...». Ctrl+C — выход.")
         else:
             ui.banner(voice=True)
-        # Дать понять, что Friday проснулась и можно говорить.
-        self.tts.speak("Пятница на связи. Слушаю вас.")
+        # Короткий звук готовности БЕЗ wake word: иначе микрофон
+        # распознает наш собственный голос как команду.
+        self.tts.speak("Готов к работе.")
         follow_up_until = 0.0
         try:
             while True:
@@ -378,10 +379,6 @@ def build_assistant(config: Config, voice: bool) -> Assistant:
     memory = Memory(config.memory_file, config.memory_limit)
     protocols = ProtocolRecorder(config.protocol_dir)
     ai = OllamaAI(config)
-    try:
-        from knowledge import wikipedia_answer
-    except ImportError:  # pragma: no cover
-        wikipedia_answer = None
     if ai.enabled:
         ai.warm_up_async()
     timers = TimerManager(storage=config.data_dir / "timers.json")
@@ -391,9 +388,8 @@ def build_assistant(config: Config, voice: bool) -> Assistant:
         config,
         memory,
         protocols,
-        knowledge=wikipedia_answer,
-        conversation=conversation,
         ai_resolver=ai.resolve_url if ai.enabled else None,
+        conversation=conversation,
         timers=timers,
         facts=facts,
     )

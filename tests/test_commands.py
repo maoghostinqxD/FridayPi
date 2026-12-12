@@ -41,7 +41,6 @@ def make_router(
     volume=None,
     timers=None,
     facts=None,
-    knowledge=None,
     reporter=None,
     controller=None,
 ):
@@ -59,7 +58,6 @@ def make_router(
         volume=volume,
         timers=timers,
         facts=facts,
-        knowledge=knowledge,
         reporter=reporter,
         controller=controller,
     )
@@ -444,39 +442,6 @@ def test_remember_list_and_forget_facts(config, opened) -> None:
     assert "Артём" in router.handle("что ты помнишь").spoken
     assert router.handle("забудь факты").spoken == "Забыла все факты."
     assert facts.all() == []
-
-
-def test_knowledge_answer(config, opened) -> None:
-    router = make_router(
-        config, opened, knowledge=lambda query: "Чай — напиток из листьев."
-    )
-    # «Чай» есть в локальной базе — Википедию не дёргаем, ответ даёт facts_base.
-    result = router.handle("расскажи про чай")
-    assert not result.handled
-
-
-def test_knowledge_answer_unknown_topic(config, opened) -> None:
-    router = make_router(
-        config, opened, knowledge=lambda query: "Кванты — это частицы."
-    )
-    result = router.handle("расскажи про кванты")
-    assert result.handled
-    assert result.spoken == "Кванты — это частицы."
-
-
-def test_knowledge_skips_context_pronoun(config, opened) -> None:
-    calls = []
-    router = make_router(
-        config, opened, knowledge=lambda query: calls.append(query) or "нечто"
-    )
-    result = router.handle("расскажи про его вид")
-    assert calls == []
-    assert not result.handled
-
-
-def test_knowledge_falls_back_when_empty(config, opened) -> None:
-    router = make_router(config, opened, knowledge=lambda query: None)
-    assert not router.handle("что такое марс").handled
 
 
 def test_open_youtube(config, opened) -> None:
