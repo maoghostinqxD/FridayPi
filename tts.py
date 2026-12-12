@@ -40,10 +40,11 @@ class TTS:
         atexit.register(self.close)
 
     def backend(self) -> str:
-        if shutil.which("RHVoice-client") and sys.platform.startswith("linux"):
-            return "rhvoice"
+        # Удалённый голос с ПК (Ирина) имеет наивысший приоритет.
         if self.config.tts_url:
             return "remote"
+        if shutil.which("RHVoice-client") and sys.platform.startswith("linux"):
+            return "rhvoice"
         if sys.platform.startswith("win"):
             if shutil.which("powershell") or shutil.which("pwsh"):
                 return "sapi"
