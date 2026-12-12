@@ -493,10 +493,18 @@ def test_knowledge_answer(config, opened) -> None:
     router = make_router(
         config, opened, knowledge=lambda query: "Чай — напиток из листьев."
     )
+    # «Чай» есть в локальной базе — Википедию не дёргаем, ответ даёт facts_base.
     result = router.handle("расскажи про чай")
+    assert not result.handled
+
+
+def test_knowledge_answer_unknown_topic(config, opened) -> None:
+    router = make_router(
+        config, opened, knowledge=lambda query: "Кванты — это частицы."
+    )
+    result = router.handle("расскажи про кванты")
     assert result.handled
-    assert result.spoken == "Чай — напиток из листьев."
-    assert result.ai_query is None
+    assert result.spoken == "Кванты — это частицы."
 
 
 def test_knowledge_skips_context_pronoun(config, opened) -> None:

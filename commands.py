@@ -19,6 +19,7 @@ from typing import Callable
 from audio import normalize
 from config import Config
 from conversation import Conversation
+from facts_base import find_topic
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
 from music import (
@@ -211,6 +212,11 @@ def close_browser() -> bool:
         return False
 
 
+def knowledge_has_local_topic(text: str) -> bool:
+    """Тема есть в локальной базе — Википедию не дёргаем."""
+    return find_topic(text) is not None
+
+
 def _http_get(url: str, timeout: float = 10.0) -> str:
     with urllib.request.urlopen(url, timeout=timeout) as response:
         return response.read().decode("utf-8", errors="replace")
@@ -351,9 +357,12 @@ class CommandRouter:
         if facts_result is not None:
             return facts_result
 
-        knowledge_result = self._handle_knowledge(clean)
-        if knowledge_result is not None:
-            return knowledge_result
+        # Википедия работает только как fallback для тем вне локальной базы.
+        # fact_for() в main.py обрабатывает известные темы мгновенно.
+        if not knowledge_has_local_topic(clean):
+            knowledge_result = self._handle_knowledge(clean)
+            if knowledge_result is not None:
+                return knowledge_result
 
         if any(
             word in words
