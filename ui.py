@@ -1,13 +1,12 @@
 """Консольный UI Friday в стиле neofetch/Arch: логотип слева, информация справа.
 
-Голубым остаётся только круг логотипа; текст, рамки и подсказки — серые.
+Всё голубое, кроме вопросов пользователя, ответов Friday и статусных логов —
+они серые.
 """
 
 from __future__ import annotations
 
-import os
 import platform
-import sys
 import threading
 import time
 
@@ -67,11 +66,11 @@ class FridayUI:
 
     def _header(self, phase: float = 0.0, subtitle: str = "консольный режим") -> Panel:
         logo = Text(circle_text(phase=phase), style=f"bold {ACCENT}")
-        info = Text(style=MUTED)
+        info = Text(style=ACCENT)
 
-        info.append("FRIDAY\n", style=f"bold {MUTED}")
-        info.append("голосовой ассистент для Raspberry Pi\n", style=f"dim {MUTED}")
-        info.append("──────────────────────────────\n", style=f"dim {MUTED}")
+        info.append("FRIDAY\n", style=f"bold {ACCENT}")
+        info.append("голосовой ассистент для Raspberry Pi\n", style=f"dim {ACCENT}")
+        info.append("──────────────────────────────\n", style=f"dim {ACCENT}")
 
         uname = platform.uname()
         info.append("  ОС: ", style=f"bold {ACCENT}")
@@ -84,7 +83,7 @@ class FridayUI:
         if self.config.ai_enabled:
             info.append(f"{self.config.ollama_model} @ {self.config.ollama_url}\n")
         else:
-            info.append("выключен\n", style=f"dim {MUTED}")
+            info.append("выключен\n", style=f"dim {ACCENT}")
 
         ip = self._reporter.ip_address()
         info.append("  СЕТЬ: ", style=f"bold {ACCENT}")
@@ -101,9 +100,9 @@ class FridayUI:
         return Panel(
             grid,
             box=box.ROUNDED,
-            border_style=MUTED,
-            title=f"[bold {MUTED}]Friday[/]",
-            subtitle=f"[dim {MUTED}]{subtitle}[/]",
+            border_style=ACCENT,
+            title=f"[bold {ACCENT}]Friday[/]",
+            subtitle=f"[dim {ACCENT}]{subtitle}[/]",
         )
 
     def _status(self, phase: float, label: str) -> Table:
@@ -157,7 +156,7 @@ class FridayUI:
         self.console.print(self._header(0, subtitle=subtitle))
         if voice:
             self.console.print(
-                f"[{MUTED}]Скажите «Пятница, ...». «Стоп» или «Пятница, стоп» "
+                f"[{ACCENT}]Скажите «Пятница, ...». «Стоп» или «Пятница, стоп» "
                 f"прерывает речь. Ctrl+C — выход.[/]\n"
             )
         else:
@@ -168,17 +167,17 @@ class FridayUI:
                         "ТАЙМЕРЫ / БУДИЛЬНИКИ  ·  ГРОМКОСТЬ  ·  ПРОТОКОЛ\n"
                         "СПРОСИ ...  ·  ЗАПОМНИ ...  ·  ЧТО УМЕЕШЬ  ·  ПОВТОРИ\n"
                         "помолчи ...  ·  ВКЛЮЧИ ВИДЕО ...  ·  ЗАКРОЙ ЮТУБ",
-                        style=MUTED,
+                        style=ACCENT,
                         justify="center",
                     ),
                     box=box.ROUNDED,
-                    border_style=MUTED,
+                    border_style=ACCENT,
                     title=f"[{ACCENT}]КОМАНДЫ[/]",
                     title_align="center",
                 )
             )
             self.console.print(
-                f"[{MUTED}]Wake word можно не писать. Стрелка вверх — "
+                f"[{ACCENT}]Wake word можно не писать. Стрелка вверх — "
                 f"предыдущая команда. Выход: exit[/]\n"
             )
 
@@ -193,7 +192,7 @@ class FridayUI:
                 Text(text, style=MUTED),
                 box=box.ROUNDED,
                 border_style=MUTED,
-                title=f"[{ACCENT}]FRIDAY[/]",
+                title=f"[{MUTED}]FRIDAY[/]",
                 title_align="left",
             )
         )
@@ -202,11 +201,11 @@ class FridayUI:
         self.console.print(Text(text, style=f"dim {MUTED}"))
 
     def notify_timer(self, message: str) -> None:
-        self.console.print(Text(f"⏰ {message}", style=f"bold {ACCENT}"))
+        self.console.print(Text(f"⏰ {message}", style=f"bold {MUTED}"))
 
     def _read_input(self) -> str:
         """Читает ввод со стрелкой вверх по истории."""
-        line = self.console.input(f"[bold {MUTED}]Вы > [/]")
+        line = self.console.input(f"[bold {ACCENT}]Вы > [/]")
         line = line.strip()
         if line and (not self._history or line != self._history[-1]):
             self._history.append(line)
@@ -237,7 +236,7 @@ class FridayUI:
             except Exception as exc:  # noqa: BLE001
                 self.console.print(
                     Panel(
-                        Text(f"Ошибка: {exc}", style=ACCENT),
+                        Text(f"Ошибка: {exc}", style=MUTED),
                         border_style=MUTED,
                     )
                 )

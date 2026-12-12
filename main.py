@@ -123,8 +123,7 @@ class Assistant:
         if response and self.protocols.active:
             self.protocols.record("assistant", response)
         if response:
-            logger.info('ANSWER: %s', response)
-            logger.info('Ответ: "%s"', response)
+            logger.info('\x1b[90mОтвет: "%s"\x1b[0m', response)
             self.last_response = response
         return response
 
