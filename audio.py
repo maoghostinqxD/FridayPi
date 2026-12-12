@@ -190,6 +190,14 @@ class VoskListener:
             raise AudioError(f"Аудиопоток остановлен: {self._error}")
         return item
 
+    def flush(self) -> None:
+        """Выбросить всё, что микрофон наслышал во время нашей речи."""
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                return
+
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:

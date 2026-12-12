@@ -9,6 +9,8 @@ import pytest
 
 from ai import OllamaAI
 from commands import CommandRouter
+from config import Config
+from conversation import Conversation
 from main import Assistant
 from memory import Memory
 from protocols import ProtocolRecorder
@@ -29,7 +31,10 @@ def make_assistant(config) -> Assistant:
         now=lambda: NOW,
         http_get=lambda url: "ясно",
     )
-    return Assistant(config, TTS(config), memory, protocols, router, OllamaAI(config))
+    return Assistant(
+        config, TTS(config), memory, protocols, router, OllamaAI(config),
+        conversation=Conversation(seed=42),
+    )
 
 
 def test_requires_wake_word(config) -> None:
@@ -69,6 +74,9 @@ class FakeListener:
 
     def stop(self):
         self.stopped = True
+
+    def flush(self):
+        pass
 
     def next_text(self, timeout=None):
         if self.phrases:
@@ -172,6 +180,14 @@ def test_time_after_topic_does_not_reuse_it(config) -> None:
     assistant.process("пятница, расскажи про чай")
     answer = assistant.process("пятница, время")
     assert "сейчас" in answer.lower() and "чай" not in answer.lower()
+
+
+def test_specific_variant_uses_last_topic(config) -> None:
+    assistant = make_assistant(config)
+    assistant.process("пятница, расскажи про чай")
+    answer = assistant.process("пятница, расскажи про конкретный вид")
+    assert "чай" in answer.lower() or "зелёный" in answer.lower()
+    assert "спорт" not in answer.lower()
 
 
 def test_repeat_when_nothing_said(config) -> None:

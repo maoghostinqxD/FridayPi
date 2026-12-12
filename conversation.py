@@ -89,6 +89,8 @@ class Conversation:
             "как поживаешь",
         }:
             return self.pick("mood")
+        # Не запоминаем here: тему сохраняет fact_for(), иначе уточнение
+        # «конкретный вид» перезаписало бы предыдущую тему.
         self._remember(text)
         return self.pick("generic")
 
@@ -149,6 +151,30 @@ class Conversation:
         ):
             return None
         return self.fact_for(self._topic)
+
+    def is_followup(self, text: str) -> bool:
+        """Похоже на уточнение по последней теме, а не новый вопрос."""
+        if not self._topic:
+            return False
+        clean = normalize(text)
+        words = clean.split()
+        markers = {
+            "конкрет",
+            "вид",
+            "пород",
+            "тип",
+            "пример",
+            "друг",
+            "ещё",
+            "еще",
+            "этот",
+            "эта",
+            "его",
+            "ее",
+            "их",
+            "подробнее",
+        }
+        return any(word.startswith(tuple(markers)) for word in words)
 
     def note_action(self, action: str) -> None:
         with self._lock:

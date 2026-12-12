@@ -88,6 +88,21 @@ class Assistant:
             return "Слушаю."
         if self.protocols.active:
             self.protocols.record("user", command)
+        # Сначала проверяем уточнение по уже сохранённой теме,
+        # затем запоминаем новую тему из фразы.
+        is_followup = (
+            self.conversation is not None
+            and self.conversation.is_followup(command)
+        )
+        if is_followup:
+            fact = self.conversation.follow_up(command)
+            if fact:
+                self.last_response = fact
+                if self.protocols.active:
+                    self.protocols.record("assistant", fact)
+                return fact
+        if self.conversation is not None:
+            self.conversation.respond(command)
         result = self.router.handle(command)
         question = result.ai_query
         if self.conversation is not None:
@@ -347,6 +362,8 @@ class Assistant:
                                 "Говорю. Скажите «стоп», чтобы прервать."
                             )
                         self.speak(response)
+                    # Микрофон слушал и нашу речь — выбросить эхо из очереди.
+                    self.listener.flush()
                     follow_up_until = (
                         time.monotonic() + self.config.follow_up_seconds
                     )
