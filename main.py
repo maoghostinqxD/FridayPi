@@ -30,9 +30,6 @@ from audio import (
 from commands import CommandRouter
 from config import Config, load_config
 from conversation import Conversation
-from doctor import doctor, selftest
-from health import critical_failures, report as report_checks, validate
-from knowledge import wikipedia_answer
 from memory import FactStore, Memory
 from numerals import parse_duration
 from protocols import ProtocolRecorder
@@ -103,10 +100,6 @@ class Assistant:
                 return fact
         if self._is_repeat(command):
             return self.last_response or "Я ещё ничего не сказала."
-        if self.conversation is not None:
-            follow_up = self.conversation.follow_up(command)
-            if follow_up:
-                return follow_up
         if self.listener is not None and self._is_mute(command):
             seconds = parse_duration(command) or 300
             self.muted_until = time.monotonic() + seconds
@@ -119,7 +112,13 @@ class Assistant:
         elif result.handled:
             response = result.spoken
         else:
-            response = self._ask_ai(command, stream_sink)
+            # Неизвестная команда: может быть уточнение по последней теме.
+            follow_up = (
+                self.conversation.follow_up(command)
+                if self.conversation is not None
+                else None
+            )
+            response = follow_up or self._ask_ai(command, stream_sink)
         if response and self.protocols.active:
             self.protocols.record("assistant", response)
         if response:
@@ -362,6 +361,10 @@ def build_assistant(config: Config, voice: bool) -> Assistant:
     memory = Memory(config.memory_file, config.memory_limit)
     protocols = ProtocolRecorder(config.protocol_dir)
     ai = OllamaAI(config)
+    try:
+        from knowledge import wikipedia_answer
+    except ImportError:  # pragma: no cover
+        wikipedia_answer = None
     if ai.enabled:
         ai.warm_up_async()
     timers = TimerManager(storage=config.data_dir / "timers.json")
@@ -486,18 +489,24 @@ def main(argv: list[str] | None = None) -> int:
         config = dataclasses.replace(config, ai_enabled=False)
     if args.check_audio:
         return check_audio(config)
+    if args.doctor or args.selftest:
+        from doctor import doctor, selftest
+
     if args.doctor:
         return doctor(config, voice=not (args.text or args.ui))
     if args.selftest:
         return selftest(config)
 
     voice = not (args.text or args.ui)
-    results = validate(config, voice=voice)
-    failures = critical_failures(results)
-    if failures:
-        print("Friday не может запуститься:\n" + report_checks(failures))
-        print("\nЗапустите 'python main.py --doctor' для подробностей.")
-        return 1
+    if not (args.text or args.ui or args.no_ui):
+        from health import critical_failures, report as report_checks, validate
+
+        results = validate(config, voice=voice)
+        failures = critical_failures(results)
+        if failures:
+            print("Friday не может запуститься:\n" + report_checks(failures))
+            print("\nЗапустите 'python main.py --doctor' для подробностей.")
+            return 1
 
     logger.info("Vosk-модель: %s", config.model_dir)
     logger.info("TTS backend: %s", TTS(config).backend())

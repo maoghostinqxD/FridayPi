@@ -167,6 +167,13 @@ def test_repeat_last_answer(config) -> None:
     assert assistant.process("пятница, повтори") == first
 
 
+def test_time_after_topic_does_not_reuse_it(config) -> None:
+    assistant = make_assistant(config)
+    assistant.process("пятница, расскажи про чай")
+    answer = assistant.process("пятница, время")
+    assert "сейчас" in answer.lower() and "чай" not in answer.lower()
+
+
 def test_repeat_when_nothing_said(config) -> None:
     answer = make_assistant(config).process("пятница, повтори")
     assert "ничего" in answer
