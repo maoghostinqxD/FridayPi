@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -771,45 +772,50 @@ class CommandRouter:
         title = "Таймеры" if kind == "timer" else "Будильники"
         return CommandResult(True, f"{title}: " + "; ".join(parts) + ".")
 
-    @staticmethod
-    def _detect_region() -> str:
-        """Город по IP (бесплатно, без ключа)."""
+    _cached_region: str | None = None
+
+    @classmethod
+    def _detect_region(cls) -> str:
+        """Город по IP один раз за процесс; ipwho.is с русским языком."""
+        if cls._cached_region:
+            return cls._cached_region
         try:
             with urllib.request.urlopen(
-                "http://ip-api.com/json/?fields=city,regionName&lang=ru",
-                timeout=4,
+                "https://ipwho.is/?lang=ru", timeout=3
             ) as response:
                 data = json.loads(response.read().decode("utf-8"))
             city = str(data.get("city") or "").strip()
-            return city or "Москва"
         except Exception:  # noqa: BLE001
-            return "Москва"
+            city = ""
+        cls._cached_region = city or "Москва"
+        return cls._cached_region
 
     @staticmethod
     def _say_temperature(value: str) -> str:
-        try:
-            number = int(round(float(value)))
-        except (TypeError, ValueError):
-            return str(value)
+        match = re.search(r"-?\d+", str(value))
+        if not match:
+            return str(value).strip()
+        number = int(match.group(0))
         word = "минус" if number < 0 else "плюс"
         return f"{word} {abs(number)} градусов"
 
     @staticmethod
     def weather_url(city: str) -> str:
-        query = urllib.parse.urlencode({"format": "j1", "lang": "ru"})
-        return f"https://wttr.in/{urllib.parse.quote(city, safe='')}?{query}"
+        fmt = urllib.parse.quote("%t %C")
+        return f"https://wttr.in/{urllib.parse.quote(city, safe='')}?format={fmt}&lang=ru"
 
     def _weather(self, city: str) -> str:
         try:
             raw = self.http_get(self.weather_url(city))
-            data = json.loads(raw)
-            current = data["current_condition"][0]
-            temp = current["temp_C"]
-            description = current.get("lang_ru", [{}])[0].get("value", "")
-            if not description:
-                description = current.get("weatherDesc", [{}])[0].get("value", "")
-        except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+        except (urllib.error.URLError, OSError, ValueError) as exc:
             logger.warning("Погода недоступна: %s", exc)
             return "Не удалось узнать погоду."
-        description = " ".join(description.split()).lower().strip(" .,:;!?")
-        return f"В {city} {self._say_temperature(temp)}, {description}."
+        # Убираем °C и небуквенный мусор, сохраняя кириллицу и число.
+        cleaned = raw.replace("°C", "").replace("°", "")
+        cleaned = re.sub(r"[^\w\s\-+,.:]", " ", cleaned, flags=re.UNICODE)
+        parts = cleaned.split(maxsplit=1)
+        if not parts:
+            return "Не удалось узнать погоду."
+        temp = self._say_temperature(parts[0])
+        condition = parts[1].strip(" ,.;:") if len(parts) > 1 else ""
+        return f"В {city} {temp}, {condition}." if condition else f"В {city} {temp}."

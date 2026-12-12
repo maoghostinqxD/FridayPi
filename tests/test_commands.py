@@ -30,7 +30,7 @@ def router(config, opened):
         path_opener=opened.append,
         app_opener=lambda kind: opened.append(f"app:{kind}") or True,
         now=lambda: NOW,
-        http_get=lambda url: '{"current_condition":[{"temp_C":"2","lang_ru":[{"value":"ясно"}]}]}',
+        http_get=lambda url: '-8°C небольшой',
     )
 
 
@@ -54,7 +54,7 @@ def make_router(
         path_opener=opened.append,
         app_opener=lambda kind: True,
         now=lambda: NOW,
-        http_get=lambda url: '{"current_condition":[{"temp_C":"2","lang_ru":[{"value":"ясно"}]}]}',
+        http_get=lambda url: '-8°C небольшой',
         ai_resolver=resolver,
         volume=volume,
         timers=timers,
@@ -208,7 +208,7 @@ def test_explorer(router, config, opened) -> None:
 
 def test_weather(router) -> None:
     result = router.handle("погода Москва")
-    assert "плюс 2 градусов" in result.spoken and "ясно" in result.spoken
+    assert "минус 8 градусов" in result.spoken and "небольшой" in result.spoken
 
 
 def test_weather_failure(config) -> None:
