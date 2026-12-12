@@ -152,5 +152,4 @@ def load_config() -> Config:
         tts_url=os.environ.get("FRIDAY_TTS_URL", "").rstrip("/"),
         rhvoice_voice=os.environ.get("FRIDAY_RHVOICE_VOICE", "anna"),
         music_dir=_env_path("FRIDAY_MUSIC_DIR", PROJECT_DIR / "music"),
-        radio_url=os.environ.get("FRIDAY_RADIO_URL", ""),
     )

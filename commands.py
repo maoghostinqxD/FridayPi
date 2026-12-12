@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import subprocess
@@ -22,12 +23,6 @@ from conversation import Conversation
 from facts_base import find_topic
 from knowledge import wikipedia_answer
 from memory import FactStore, Memory
-from music import (
-    MusicPlayer,
-    soundcloud_search_url,
-    with_autoplay,
-    youtube_search_url,
-)
 from numerals import parse_duration, parse_number, plural
 from protocols import ProtocolRecorder
 from system import SystemController, SystemReporter
@@ -288,7 +283,6 @@ class CommandRouter:
         timers: TimerManager | None = None,
         facts: FactStore | None = None,
         knowledge: Callable[[str], str | None] | None = None,
-        music: MusicPlayer | None = None,
         reporter: SystemReporter | None = None,
         controller: SystemController | None = None,
         conversation: Conversation | None = None,
@@ -308,7 +302,6 @@ class CommandRouter:
         self.timers = timers
         self.facts = facts
         self.knowledge = knowledge
-        self.music = music or MusicPlayer(config)
         self.reporter = reporter or SystemReporter()
         self.controller = controller or SystemController()
         self.conversation = conversation
@@ -325,10 +318,6 @@ class CommandRouter:
             return CommandResult()
         words = clean.split()
         first = words[0]
-
-        music_result = self._handle_music(words)
-        if music_result is not None:
-            return music_result
 
         identity_result = self._handle_identity(clean, words)
         if identity_result is not None:
@@ -369,7 +358,7 @@ class CommandRouter:
             for word in {"закрой", "выключи", "погаси", "close", "stop"}
         ) and any(
             word in words
-            for word in {"ютуб", "браузер", "сайт", "видео", "youtube", "chrome"}
+            for word in {"ютуб", "браузер", "сайт", "youtube", "chrome"}
         ):
             return CommandResult(
                 True,
@@ -414,7 +403,7 @@ class CommandRouter:
             return CommandResult(True, "Открываю проводник.")
 
         if first in {"погода", "weather"}:
-            city = " ".join(words[1:]) or self.config.weather_city
+            city = " ".join(words[1:]) or self._detect_region()
             return CommandResult(True, self._weather(city))
 
         if first in {"протокол", "protocol"}:
@@ -494,137 +483,14 @@ class CommandRouter:
             return "https://" + text
         return None
 
-    def _handle_music(self, words: list[str]) -> CommandResult | None:
-        music_words = ("музык", "песн", "трек", "плеер")
-        video_words = ("видео", "клип", "видос")
-        has_music = any(word.startswith(music_words) for word in words)
-        has_video = any(word.startswith(video_words) for word in words)
-        has_radio = any(word.startswith("радио") for word in words)
-        actions = {
-            "пауза",
-            "паузу",
-            "продолжи",
-            "продолжай",
-            "возобнови",
-            "играй",
-            "следующий",
-            "дальше",
-        }
-        has_action = any(word in actions for word in words)
-        generic = words[0] in {"включи", "поставь"} and len(words) > 1
-
-        if not (has_music or has_video or has_radio or has_action or generic):
-            return None
-
-        if has_music or has_radio:
-            if any(
-                word in words
-                for word in {"выключи", "останови", "стоп", "хватит"}
-            ):
-                return CommandResult(True, self.music.stop())
-
-        if has_action:
-            if any(word in words for word in {"пауза", "паузу", "приостанови"}):
-                return CommandResult(True, self.music.pause())
-            if any(
-                word in words
-                for word in {"продолжи", "продолжай", "возобнови", "играй"}
-            ):
-                return CommandResult(True, self.music.resume())
-            if any(
-                word in words for word in {"следующий", "следующую", "дальше"}
-            ):
-                return CommandResult(True, self.music.next())
-
-        if has_video:
-            query = self._music_query(words)
-            if not query:
-                return CommandResult(True, "Что включить?")
-            return self._play_video(query)
-
-        if has_radio:
-            return CommandResult(True, self.music.play_radio())
-
-        if has_music:
-            query = self._music_query(words)
-            if query:
-                return self._play_song(query)
-            return CommandResult(True, self.music.play_music())
-
-        # Общая форма «включи X»: известные сайты и программы не перехватываем.
-        if generic:
-            target = [
-                word
-                for word in words[1:]
-                if word not in {"сайт", "страницу", "программу", "приложение"}
-            ]
-            if target and (
-                target[0] in SITES
-                or target[0] in PROGRAMS
-                or self._as_url(" ".join(target))
-            ):
-                return None
-            if any(word.startswith(_MUSIC_RESERVED) for word in target):
-                return None
-            query = self._music_query(words)
-            if query:
-                return self._play_song(query)
-        return None
-
-    def _play_video(self, query: str) -> CommandResult:
-        url = self.music.resolve_video(query)
-        if url:
-            self.url_opener(with_autoplay(url))
-            return CommandResult(True, f"Включаю видео: {query}.")
-        self.url_opener(youtube_search_url(query))
-        return CommandResult(
-            True, f"Не нашла точное видео, открываю поиск: {query}."
-        )
-
-    def _play_song(self, query: str) -> CommandResult:
-        stream = self.music.resolve_song(query)
-        if stream and self.music.play_stream(stream):
-            return CommandResult(True, f"Включаю песню: {query}.")
-        self.url_opener(soundcloud_search_url(query))
-        return CommandResult(
-            True, f"Не нашла трек, открываю поиск: {query}."
-        )
-
-    @staticmethod
-    def _music_query(words: list[str]) -> str:
-        drop = {
-            "включи",
-            "поставь",
-            "мне",
-            "пожалуйста",
-            "музыку",
-            "музыка",
-            "песню",
-            "песня",
-            "трек",
-            "видео",
-            "клип",
-            "видос",
-            "радио",
-            "ютуб",
-            "ютубе",
-            "youtube",
-            "саундклауд",
-            "саундклауде",
-            "soundcloud",
-        }
-        query = " ".join(word for word in words if word not in drop).strip()
-        return "" if query in {"на", "в"} else query
-
     def _build_capabilities(self) -> str:
         return (
-            "Я умею: telling время и дату; включать музыку, радио, видео и песни; "
+            "Я умею: говорить время и дату; показывать погоду вашего региона; "
             "ставить таймеры, будильники и напоминания; менять громкость; "
-            "отвечать на вопросы по Википедии и через ИИ; открывать сайты и программы; "
-            "вести протокол разговора и запоминать факты. "
-            "Скажите «пятница, что умеешь» в любой момент."
-        ).replace("telling", "говорить")
-
+            "отвечать на вопросы по локальной базе знаний и через ИИ; "
+            "открывать сайты и программы; вести протокол разговора "
+            "и запоминать факты."
+        )
     def _handle_identity(
         self, clean: str, words: list[str]
     ) -> CommandResult | None:
@@ -906,19 +772,44 @@ class CommandRouter:
         return CommandResult(True, f"{title}: " + "; ".join(parts) + ".")
 
     @staticmethod
+    def _detect_region() -> str:
+        """Город по IP (бесплатно, без ключа)."""
+        try:
+            with urllib.request.urlopen(
+                "http://ip-api.com/json/?fields=city,regionName&lang=ru",
+                timeout=4,
+            ) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            city = str(data.get("city") or "").strip()
+            return city or "Москва"
+        except Exception:  # noqa: BLE001
+            return "Москва"
+
+    @staticmethod
+    def _say_temperature(value: str) -> str:
+        try:
+            number = int(round(float(value)))
+        except (TypeError, ValueError):
+            return str(value)
+        word = "минус" if number < 0 else "плюс"
+        return f"{word} {abs(number)} градусов"
+
+    @staticmethod
     def weather_url(city: str) -> str:
-        query = urllib.parse.urlencode(
-            {"format": WEATHER_TEMPLATE, "lang": "ru"}
-        )
+        query = urllib.parse.urlencode({"format": "j1", "lang": "ru"})
         return f"https://wttr.in/{urllib.parse.quote(city, safe='')}?{query}"
 
     def _weather(self, city: str) -> str:
         try:
             raw = self.http_get(self.weather_url(city))
-        except (urllib.error.URLError, OSError, ValueError) as exc:
+            data = json.loads(raw)
+            current = data["current_condition"][0]
+            temp = current["temp_C"]
+            description = current.get("lang_ru", [{}])[0].get("value", "")
+            if not description:
+                description = current.get("weatherDesc", [{}])[0].get("value", "")
+        except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError) as exc:
             logger.warning("Погода недоступна: %s", exc)
             return "Не удалось узнать погоду."
-        report = " ".join(raw.split())
-        if not report:
-            return "Сервис погоды ничего не ответил."
-        return f"Погода: {report}"
+        description = " ".join(description.split()).lower().strip(" .,:;!?")
+        return f"В {city} {self._say_temperature(temp)}, {description}."

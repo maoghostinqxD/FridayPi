@@ -30,7 +30,7 @@ def router(config, opened):
         path_opener=opened.append,
         app_opener=lambda kind: opened.append(f"app:{kind}") or True,
         now=lambda: NOW,
-        http_get=lambda url: "Москва: ясно, +2°C",
+        http_get=lambda url: '{"current_condition":[{"temp_C":"2","lang_ru":[{"value":"ясно"}]}]}',
     )
 
 
@@ -42,7 +42,6 @@ def make_router(
     timers=None,
     facts=None,
     knowledge=None,
-    music=None,
     reporter=None,
     controller=None,
 ):
@@ -55,13 +54,12 @@ def make_router(
         path_opener=opened.append,
         app_opener=lambda kind: True,
         now=lambda: NOW,
-        http_get=lambda url: "Москва: ясно, +2°C",
+        http_get=lambda url: '{"current_condition":[{"temp_C":"2","lang_ru":[{"value":"ясно"}]}]}',
         ai_resolver=resolver,
         volume=volume,
         timers=timers,
         facts=facts,
         knowledge=knowledge,
-        music=music,
         reporter=reporter,
         controller=controller,
     )
@@ -88,47 +86,6 @@ class FakeVolume:
     def mute(self, muted=True):
         self.calls.append(("mute", muted))
         return True
-
-
-class FakeMusic:
-    def __init__(self, video_url=None, song_url=None) -> None:
-        self.calls = []
-        self.video_url = video_url
-        self.song_url = song_url
-
-    def _call(self, name):
-        self.calls.append(name)
-        return name
-
-    def resolve_video(self, query):
-        self.calls.append(("resolve_video", query))
-        return self.video_url
-
-    def resolve_song(self, query):
-        self.calls.append(("resolve_song", query))
-        return self.song_url
-
-    def play_stream(self, url):
-        self.calls.append(("play_stream", url))
-        return True
-
-    def play_music(self):
-        return self._call("music")
-
-    def play_radio(self):
-        return self._call("radio")
-
-    def pause(self):
-        return self._call("pause")
-
-    def resume(self):
-        return self._call("resume")
-
-    def next(self):
-        return self._call("next")
-
-    def stop(self):
-        return self._call("stop")
 
 
 def test_plural() -> None:
@@ -251,7 +208,7 @@ def test_explorer(router, config, opened) -> None:
 
 def test_weather(router) -> None:
     result = router.handle("погода Москва")
-    assert result.spoken == "Погода: Москва: ясно, +2°C"
+    assert "плюс 2 градусов" in result.spoken and "ясно" in result.spoken
 
 
 def test_weather_failure(config) -> None:
@@ -522,83 +479,6 @@ def test_knowledge_falls_back_when_empty(config, opened) -> None:
     assert not router.handle("что такое марс").handled
 
 
-def test_music_commands(config, opened) -> None:
-    music = FakeMusic()
-    router = make_router(config, opened, music=music)
-    for phrase in (
-        "включи музыку",
-        "включи радио",
-        "пауза",
-        "следующий трек",
-        "выключи музыку",
-    ):
-        assert router.handle(phrase).handled
-    assert music.calls == ["music", "radio", "pause", "next", "stop"]
-
-
-def test_plain_stop_is_not_music(config, opened) -> None:
-    music = FakeMusic()
-    result = make_router(config, opened, music=music).handle("стоп")
-    assert music.calls == []
-    assert result.handled and result.spoken is None
-
-
-def test_music_video_search(config, opened) -> None:
-    music = FakeMusic()
-    result = make_router(config, opened, music=music).handle(
-        "включи видео я в зоопарке"
-    )
-    assert result.handled
-    assert opened[-1].startswith("https://www.youtube.com/results?search_query=")
-    assert music.calls == [("resolve_video", "я в зоопарке")]
-
-
-def test_music_song_search(config, opened) -> None:
-    music = FakeMusic()
-    result = make_router(config, opened, music=music).handle(
-        "включи песню блэк ин бэк"
-    )
-    assert result.handled
-    assert opened[-1].startswith("https://soundcloud.com/search?q=")
-    assert music.calls == [("resolve_song", "блэк ин бэк")]
-
-
-def test_music_generic_search(config, opened) -> None:
-    music = FakeMusic()
-    make_router(config, opened, music=music).handle("включи блэк ин бэк")
-    assert "soundcloud.com/search" in opened[-1]
-    assert music.calls == [("resolve_song", "блэк ин бэк")]
-
-
-def test_music_video_resolved(config, opened) -> None:
-    music = FakeMusic(video_url="https://www.youtube.com/watch?v=abc")
-    result = make_router(config, opened, music=music).handle(
-        "включи видео я в зоопарке"
-    )
-    assert opened[-1] == "https://www.youtube.com/watch?v=abc&autoplay=1"
-    assert "Включаю видео" in result.spoken
-
-
-def test_music_song_resolved(config, opened) -> None:
-    music = FakeMusic(song_url="https://stream.example/audio")
-    result = make_router(config, opened, music=music).handle(
-        "включи песню блэк ин бэк"
-    )
-    assert ("play_stream", "https://stream.example/audio") in music.calls
-    assert opened == []
-    assert "Включаю песню" in result.spoken
-
-
-def test_music_known_site_not_hijacked(config, opened) -> None:
-    music = FakeMusic()
-    make_router(config, opened, music=music).handle("включи ютуб")
+def test_open_youtube(config, opened) -> None:
+    make_router(config, opened).handle("открой ютуб")
     assert opened[-1] == "https://www.youtube.com"
-    assert music.calls == []
-
-
-def test_music_local_and_radio(config, opened) -> None:
-    music = FakeMusic()
-    router = make_router(config, opened, music=music)
-    router.handle("включи музыку")
-    router.handle("включи радио")
-    assert music.calls == ["music", "radio"]
