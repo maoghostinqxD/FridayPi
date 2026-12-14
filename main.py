@@ -62,6 +62,7 @@ class Assistant:
         self.timer_notifier = None
         self.last_response: str | None = None
         self.muted_until = 0.0
+        self._muted = False
         self._speaking = False
         self._speaking_lock = threading.Lock()
         self.timers = timers
@@ -84,12 +85,20 @@ class Assistant:
 
         if self._is_repeat(command):
             return self.last_response or "Я ещё ничего не сказала."
+        if self._muted and not self._is_unmute(command):
+            return None
         if self._is_mute(command):
-            seconds = parse_duration(command) or 300
-            self.muted_until = time.monotonic() + seconds
-            message = f"Молчу: {format_duration(seconds)}."
-            self.last_response = message
-            return message
+            self._muted = True
+            if self.listener is not None:
+                self.listener.mute(True)
+            self.muted_until = float("inf")
+            return "Микрофон выключен."
+        if self._is_unmute(command):
+            self._muted = False
+            if self.listener is not None:
+                self.listener.mute(False)
+            self.muted_until = 0.0
+            return "Микрофон включён."
 
         # Уточнение по последней теме — до роутера.
         if self.conversation is not None and self.conversation.is_followup(command):
@@ -138,7 +147,9 @@ class Assistant:
             word for word in text.lower().replace("ё", "е").split()
             if word.isalnum()
         )
-        return clean.startswith(("помолчи", "молчи", "замолчи", "тишина"))
+        return clean.startswith(
+            ("помолчи", "молчи", "замолчи", "тишина", "выключи микрофон", "выключите микрофон")
+        )
 
     def _drain_timers(self, ui=None) -> None:
         while True:
@@ -160,6 +171,14 @@ class Assistant:
             self.timer_notifier(message)
         else:
             self.timer_queue.put(message)
+
+    @staticmethod
+    def _is_unmute(text: str) -> bool:
+        clean = " ".join(
+            word for word in text.lower().replace("ё", "е").split()
+            if word.isalnum()
+        )
+        return clean.startswith(("включи микрофон", "включите микрофон", "говоря"))
 
     def speak(self, text: str) -> bool:
         """Озвучивает ответ, прерывая его по «стоп»."""
@@ -225,7 +244,7 @@ class Assistant:
                 if not text or not text.strip():
                     continue
                 text = text.strip()
-                if time.monotonic() < self.muted_until:
+                if self.listener.muted:
                     continue
                 if not starts_with_wake_word(
                     text, self.config.wake_word_stem

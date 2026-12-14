@@ -7,6 +7,7 @@ import logging
 import queue
 import re
 import threading
+import time
 
 from config import Config
 
@@ -74,6 +75,7 @@ class VoskListener:
         self.config = config
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._stop = threading.Event()
+        self._muted = threading.Event()
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
         self._error: Exception | None = None
@@ -155,6 +157,9 @@ class VoskListener:
                 )
                 self._ready.set()
                 while not self._stop.is_set():
+                    if self._muted.is_set():
+                        time.sleep(0.1)
+                        continue
                     data, overflowed = stream.read(self.config.block_size)
                     if overflowed:
                         logger.warning("Переполнение аудиобуфера")
@@ -208,6 +213,18 @@ class VoskListener:
                 self._queue.get_nowait()
             except queue.Empty:
                 return
+
+    def mute(self, muted: bool = True) -> None:
+        """Физически прекратить чтение микрофона (не просто игнорировать)."""
+        if muted:
+            self._muted.set()
+            self.flush()
+        else:
+            self._muted.clear()
+
+    @property
+    def muted(self) -> bool:
+        return self._muted.is_set()
 
     def stop(self) -> None:
         self._stop.set()

@@ -61,8 +61,10 @@ def test_repeat(config):
 
 def test_mute(config):
     a = make_assistant(config)
-    answer = a.process("пятница, помолчи 1 минуту")
-    assert "Молчу" in answer
+    answer = a.process("пятница, выключи микрофон")
+    assert "выключен" in answer.lower()
+    assert a.process("пятница, привет") is None
+    assert "включён" in a.process("пятница, включи микрофон").lower()
 
 
 def test_tea_then_time(config):
