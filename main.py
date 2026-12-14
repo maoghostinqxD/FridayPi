@@ -21,6 +21,7 @@ from audio import (
     VoskListener,
     has_wake_word,
     is_stop_command,
+    starts_with_wake_word,
     strip_wake_word,
 )
 from commands import CommandRouter
@@ -61,6 +62,8 @@ class Assistant:
         self.timer_notifier = None
         self.last_response: str | None = None
         self.muted_until = 0.0
+        self._speaking = False
+        self._speaking_lock = threading.Lock()
         self.timers = timers
         self.facts = facts
         self.conversation = conversation
@@ -182,6 +185,8 @@ class Assistant:
                 self.tts.stop()
                 interrupted = True
                 break
+            # Всё остальное во время речи выбрасываем: это эхо Friday
+            # или посторонние голоса (Discord, телевизор).
         worker.join(timeout=2.0)
         return bool(outcome.get("ok")) and not interrupted
 
@@ -210,29 +215,34 @@ class Assistant:
         else:
             ui.banner(voice=True)
         self.tts.speak("Готов к работе.")
-        follow_up_until = 0.0
+        # Реагируем ТОЛЬКО на фразу, начинающуюся с «пятница».
+        # Никакого follow-up: посторонний разговор и Discord не должны
+        # вызывать ответы.
         try:
             while True:
                 self._drain_timers(ui)
-                text = self.listener.next_text(timeout=1.0)
+                text = self.listener.next_text(timeout=0.25)
                 if not text or not text.strip():
                     continue
                 text = text.strip()
-                has_wake = has_wake_word(text, self.config.wake_word_stem)
                 if time.monotonic() < self.muted_until:
-                    if not has_wake:
-                        continue
-                    self.muted_until = 0.0
-                if not has_wake and time.monotonic() > follow_up_until:
                     continue
-                follow_up_until = 0.0
-                response = self.process(text if has_wake else f"пятница, {text}")
+                if not starts_with_wake_word(
+                    text, self.config.wake_word_stem
+                ):
+                    continue
+                response = self.process(text)
                 if response:
                     if ui is not None:
                         ui.answer(response)
+                    # Пока говорим, игнорируем всё, кроме «стоп» —
+                    # включая собственное эхо и голоса в Discord.
+                    with self._speaking_lock:
+                        self._speaking = True
                     self.speak(response)
+                    with self._speaking_lock:
+                        self._speaking = False
                     self.listener.flush()
-                    follow_up_until = time.monotonic() + self.config.follow_up_seconds
         finally:
             self.listener.stop()
             if self.timers is not None:

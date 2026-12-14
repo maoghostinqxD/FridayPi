@@ -35,6 +35,17 @@ def has_wake_word(text: str, stem: str = "пятниц") -> bool:
     return bool(_wake_pattern(stem).search(text or ""))
 
 
+def starts_with_wake_word(text: str, stem: str = "пятниц") -> bool:
+    """Только если фраза НАЧИНАЕТСЯ с wake word.
+
+    Иначе посторонняя речь, содержащая слово «пятница», вызывает ответ.
+    """
+    words = normalize(text).split()
+    if not words:
+        return False
+    return words[0].startswith((stem or "пятниц").replace("ё", "е"))
+
+
 def strip_wake_word(text: str, stem: str = "пятниц") -> str:
     """Убирает wake word, сохраняя остальную фразу."""
     without = _wake_pattern(stem).sub(" ", text or "")
