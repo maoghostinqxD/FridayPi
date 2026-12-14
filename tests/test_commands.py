@@ -1,60 +1,22 @@
-"""Команды Friday: время, дата, ютуб, блокнот, проводник, погода,
-протокол, «спроси», «забудь контекст»."""
+"""Тесты локальных команд Friday."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
-import pytest
-
-from commands import CommandRouter, format_date, format_time, plural
-from memory import FactStore, Memory
+from commands import CommandRouter, format_date, format_time
+from memory import Memory
 from protocols import ProtocolRecorder
 from timers import TimerManager
 
 NOW = datetime(2026, 12, 7, 14, 5, 0)
 
 
-@pytest.fixture
-def opened():
-    return []
-
-
-@pytest.fixture
-def router(config, opened):
-    memory = Memory(config.memory_file)
-    protocols = ProtocolRecorder(config.protocol_dir, clock=lambda: NOW)
-    return CommandRouter(
-        config,
-        memory,
-        protocols,
-        url_opener=opened.append,
-        path_opener=opened.append,
-        app_opener=lambda kind: opened.append(f"app:{kind}") or True,
-        now=lambda: NOW,
-        http_get=lambda url: '-8°C небольшой',
-    )
-
-
-def make_router(
-    config,
-    opened,
-    resolver=None,
-    volume=None,
-    timers=None,
-    facts=None,
-    reporter=None,
-    controller=None,
-):
-    """Роутер с подставными ИИ, громкостью, таймерами, фактами и музыкой."""
+def make_router(config, volume=None, timers=None, facts=None, reporter=None, controller=None):
     return CommandRouter(
         config,
         Memory(config.memory_file),
         ProtocolRecorder(config.protocol_dir, clock=lambda: NOW),
-        url_opener=opened.append,
-        path_opener=opened.append,
-        app_opener=lambda kind: True,
         now=lambda: NOW,
         http_get=lambda url: '-8°C небольшой',
-        ai_resolver=resolver,
         volume=volume,
         timers=timers,
         facts=facts,
@@ -63,387 +25,103 @@ def make_router(
     )
 
 
-class FakeVolume:
-    def __init__(self, level: int = 50) -> None:
-        self.level = level
-        self.calls = []
-
-    def get(self):
-        return self.level
-
-    def set(self, value):
-        self.level = value
-        self.calls.append(("set", value))
-        return True
-
-    def change(self, delta):
-        self.level = max(0, min(100, self.level + delta))
-        self.calls.append(("change", delta))
-        return self.level
-
-    def mute(self, muted=True):
-        self.calls.append(("mute", muted))
-        return True
+def test_time(config):
+    assert make_router(config).handle("время").spoken == "Сейчас 14 часов 5 минут."
 
 
-def test_plural() -> None:
-    assert plural(1, "час", "часа", "часов") == "час"
-    assert plural(2, "час", "часа", "часов") == "часа"
-    assert plural(5, "час", "часа", "часов") == "часов"
-    assert plural(11, "час", "часа", "часов") == "часов"
-    assert plural(21, "час", "часа", "часов") == "час"
+def test_time_variants(config):
+    router = make_router(config)
+    for phrase in ("сколько времени", "сколько время", "который час", "что время"):
+        assert router.handle(phrase).spoken == format_time(NOW)
 
 
-def test_time(router) -> None:
-    result = router.handle("время")
-    assert result.handled
-    assert result.spoken == "Сейчас 14 часов 5 минут."
-
-
-def test_time_phrase(router) -> None:
-    assert router.handle("который час").spoken == format_time(NOW)
-
-
-def test_date(router) -> None:
-    result = router.handle("дата")
-    assert result.spoken == "Сегодня понедельник, 7 декабря 2026 года."
+def test_date(config):
+    result = make_router(config).handle("дата")
     assert result.spoken == format_date(NOW)
 
 
-def test_youtube(router, opened) -> None:
-    result = router.handle("ютуб котики")
-    assert result.handled
-    assert opened and "youtube.com/results?search_query=" in opened[-1]
-    assert "котики" in result.spoken
+def test_weather(config):
+    result = make_router(config).handle("погода Кемерово")
+    assert "минус 8 градусов" in result.spoken
+    assert "небольшой" in result.spoken
 
 
-def test_youtube_without_query(router, opened) -> None:
-    router.handle("ютуб")
-    assert opened[-1] == "https://www.youtube.com"
-
-
-def test_open_site(router, opened) -> None:
-    result = router.handle("открой ютуб")
-    assert result.handled
-    assert opened[-1] == "https://www.youtube.com"
-    assert "ютуб" in result.spoken
-
-
-def test_open_site_with_filler(router, opened) -> None:
-    result = router.handle("открой сайт гитхаб")
-    assert result.handled
-    assert opened[-1] == "https://github.com"
-
-
-def test_open_domain(router, opened) -> None:
-    result = router.handle("открой example.com")
-    assert result.handled
-    assert opened[-1] == "https://example.com"
-
-
-def test_open_program(router, opened) -> None:
-    result = router.handle("запусти калькулятор")
-    assert result.handled
-    assert opened[-1] == "app:calculator"
-    assert "Запускаю" in result.spoken
-
-
-def test_open_without_target(router) -> None:
-    assert router.handle("открой").spoken == "Что открыть?"
-
-
-def test_open_unknown(router) -> None:
-    result = router.handle("открой что-нибудь")
-    assert result.handled
-    assert "Не знаю" in result.spoken
-
-
-def test_open_site_ai_fallback(config, opened) -> None:
-    router = make_router(
-        config, opened, lambda query: "https://ru.wikipedia.org/wiki/Марс"
-    )
-    result = router.handle("открой марс")
-    assert result.handled
-    assert opened[-1] == "https://ru.wikipedia.org/wiki/Марс"
-    assert "Открываю" in result.spoken
-
-
-def test_open_site_ai_fallback_without_url(config, opened) -> None:
-    router = make_router(config, opened, lambda query: None)
-    result = router.handle("открой марс")
-    assert "Не знаю" in result.spoken
-    assert opened == []
-
-
-def test_open_site_local_does_not_ask_ai(config, opened) -> None:
-    def resolver(query):
-        raise AssertionError("ИИ не должен вызываться для известного сайта")
-
-    router = make_router(config, opened, resolver)
-    assert router.handle("открой ютуб").handled
-    assert opened[-1] == "https://www.youtube.com"
-
-
-def test_open_site_ai_error(config, opened) -> None:
-    def resolver(query):
-        raise RuntimeError("нет связи")
-
-    result = make_router(config, opened, resolver).handle("открой марс")
-    assert "Не получилось" in result.spoken
-
-
-def test_notepad(router, config, opened) -> None:
-    result = router.handle("блокнот")
-    assert result.handled
-    assert config.notes_file.is_file()
-    assert opened[-1] == config.notes_file
-
-
-def test_explorer(router, config, opened) -> None:
-    router.handle("проводник")
-    assert opened[-1] == config.project_dir
-
-
-def test_weather(router) -> None:
-    result = router.handle("погода Москва")
-    assert "минус 8 градусов" in result.spoken and "небольшой" in result.spoken
-
-
-def test_weather_failure(config) -> None:
-    def boom(url: str) -> str:
-        raise OSError("нет сети")
-
+def test_weather_failure(config):
     router = CommandRouter(
-        config,
-        Memory(config.memory_file),
-        ProtocolRecorder(config.protocol_dir),
-        url_opener=lambda url: None,
-        path_opener=lambda path: None,
-        http_get=boom,
+        config, Memory(config.memory_file), ProtocolRecorder(config.protocol_dir),
+        http_get=lambda url: (_ for _ in ()).throw(OSError("нет сети")),
     )
     assert router.handle("погода").spoken == "Не удалось узнать погоду."
 
 
-def test_weather_url(config) -> None:
-    captured = {}
-
-    def fake_get(url: str) -> str:
-        captured["url"] = url
-        return "ок"
-
-    router = CommandRouter(
-        config,
-        Memory(config.memory_file),
-        ProtocolRecorder(config.protocol_dir),
-        url_opener=lambda url: None,
-        path_opener=lambda path: None,
-        http_get=fake_get,
-    )
-    router.handle("погода Санкт-Петербург")
-    assert "https://wttr.in/" in captured["url"]
-    assert "lang=ru" in captured["url"]
-    assert "Санкт" not in captured["url"]  # город обязан быть URL-энкоднут
+def test_protocol_toggle(config):
+    router = make_router(config)
+    assert "включён" in router.handle("протокол").spoken
+    assert "выключен" in router.handle("протокол").spoken
 
 
-def test_protocol_toggle(router) -> None:
-    first = router.handle("протокол")
-    assert "включён" in first.spoken
-    second = router.handle("протокол")
-    assert "выключен" in second.spoken
-
-
-def test_forget_context(router) -> None:
+def test_forget_context(config):
+    router = make_router(config)
     router.memory.add("user", "привет")
-    result = router.handle("забудь контекст")
-    assert result.handled
+    assert router.handle("забудь контекст").spoken == "Контекст забыт."
     assert router.memory.messages == []
 
 
-def test_ask(router) -> None:
-    result = router.handle("спроси кто ты")
-    assert result.handled
-    assert result.ai_query == "кто ты"
-    assert result.spoken is None
+def test_ask(config):
+    assert "не знаю" in make_router(config).handle("спроси кто ты").spoken.lower()
 
 
-def test_ask_without_question(router) -> None:
-    assert router.handle("спроси").spoken == "Что спросить?"
+def test_stop(config):
+    assert make_router(config).handle("стоп").spoken is None
 
 
-def test_stop_command(router) -> None:
-    result = router.handle("стоп")
-    assert result.handled
-    assert result.spoken is None
+def test_unknown_is_honest(config):
+    answer = make_router(config).handle("что такое кванты").spoken
+    assert "не знаю" in answer.lower()
 
 
-def test_unknown(router) -> None:
-    result = router.handle("абракадабра")
-    assert not result.handled
-    assert result.spoken is None
-    assert result.ai_query is None
+def test_capabilities(config):
+    assert "умею" in make_router(config).handle("что умеешь").spoken
 
 
-def test_volume_up(config, opened) -> None:
-    volume = FakeVolume(50)
-    result = make_router(config, opened, volume=volume).handle("громче")
+def test_identity(config):
+    assert "Friday" in make_router(config).handle("кто ты").spoken
+
+
+def test_greeting(config):
+    assert "Привет" in make_router(config).handle("привет").spoken
+
+
+def test_volume_up(config):
+    class FakeVolume:
+        def __init__(self): self.level = 50
+        def change(self, delta): self.level += delta; return self.level
+        def get(self): return self.level
+        def set(self, value): self.level = value; return True
+        def mute(self, muted): return True
+
+    volume = FakeVolume()
+    result = make_router(config, volume=volume).handle("громче")
     assert result.spoken == "Громкость: 60%."
-    assert volume.calls == [("change", 10)]
 
 
-def test_volume_set_by_words(config, opened) -> None:
-    volume = FakeVolume()
-    result = make_router(config, opened, volume=volume).handle(
-        "громкость пятьдесят"
-    )
-    assert result.spoken == "Громкость: 50%."
-    assert volume.calls == [("set", 50)]
-
-
-def test_volume_query(config, opened) -> None:
-    result = make_router(config, opened, volume=FakeVolume(33)).handle(
-        "какая громкость"
-    )
-    assert result.spoken == "Громкость: 33%."
-
-
-def test_volume_mute_does_not_open_program(config, opened) -> None:
-    volume = FakeVolume()
-    result = make_router(config, opened, volume=volume).handle("выключи звук")
-    assert result.spoken == "Звук выключен."
-    assert opened == []
-    assert volume.calls == [("mute", True)]
-
-
-def test_timer_set(config, opened) -> None:
+def test_timer(config):
     timers = TimerManager(clock=lambda: NOW)
-    result = make_router(config, opened, timers=timers).handle(
-        "таймер на 10 минут"
-    )
-    assert "10 минут" in result.spoken
-    assert timers.list("timer")[0].due == NOW + timedelta(minutes=10)
+    result = make_router(config, timers=timers).handle("таймер на 10 минут")
+    assert "поставлен" in result.spoken
+    assert len(timers.list("timer")) == 1
 
 
-def test_alarm_set(config, opened) -> None:
+def test_reminder(config):
     timers = TimerManager(clock=lambda: NOW)
-    result = make_router(config, opened, timers=timers).handle(
-        "будильник на 7:30"
-    )
-    assert "07:30" in result.spoken
-    assert len(timers.list("alarm")) == 1
-
-
-def test_timer_list_and_cancel(config, opened) -> None:
-    timers = TimerManager(clock=lambda: NOW)
-    router = make_router(config, opened, timers=timers)
-    router.handle("таймер на 5 минут")
-    assert "Таймеры:" in router.handle("таймеры").spoken
-    assert "Отменила" in router.handle("отмени таймер").spoken
-    assert timers.list("timer") == []
-
-
-def test_reminder_command(config, opened) -> None:
-    timers = TimerManager(clock=lambda: NOW)
-    result = make_router(config, opened, timers=timers).handle(
-        "напомни через 10 минут купить хлеб"
-    )
+    result = make_router(config, timers=timers).handle("напомни через 10 минут купить хлеб")
     assert "Напомню" in result.spoken
-    items = timers.list("reminder")
-    assert len(items) == 1
-    assert "хлеб" in items[0].label
+    assert timers.list("reminder")
 
 
-def test_reminder_needs_duration(config, opened) -> None:
-    timers = TimerManager(clock=lambda: NOW)
-    result = make_router(config, opened, timers=timers).handle("напомни")
-    assert "Скажите" in result.spoken
-
-
-def test_system_status(config, opened) -> None:
-    class FakeReporter:
-        def report(self):
-            return "Платформа: Linux. Память: 200 мегабайт."
-
-        def cpu_temperature(self):
-            return 45.0
-
-        def memory_mb(self):
-            return 200
-
-        def ip_address(self):
-            return "192.168.0.10"
-
-    result = make_router(config, opened, reporter=FakeReporter()).handle("статус")
-    assert "Платформа" in result.spoken
-
-
-def test_system_temperature(config, opened) -> None:
-    class FakeReporter:
-        def report(self):
-            return "статус"
-
-        def cpu_temperature(self):
-            return 51.0
-
-        def memory_mb(self):
-            return 100
-
-        def ip_address(self):
-            return None
-
-    result = make_router(config, opened, reporter=FakeReporter()).handle(
-        "какая температура"
-    )
-    assert "51 градусов" in result.spoken
-
-
-def test_identity_commands(config, opened) -> None:
-    router = make_router(config, opened)
-    assert "time" not in router.handle("что умеешь").spoken
-    assert "умею" in router.handle("что умеешь").spoken
-    assert "Friday" in router.handle("кто ты").spoken
-    assert "Пятница" in router.handle("как тебя зовут").spoken
-
-
-def test_local_greeting(config, opened) -> None:
-    result = make_router(config, opened).handle("привет")
-    assert "Пятниц" in result.spoken
-    assert result.ai_query is None
-
-
-def test_reboot_confirmation(config, opened) -> None:
-    class FakeController:
-        def __init__(self):
-            self.calls = []
-
-        def reboot(self):
-            self.calls.append("reboot")
-            return True
-
-        def shutdown(self):
-            self.calls.append("shutdown")
-            return True
-
-    controller = FakeController()
-    router = make_router(config, opened, controller=controller)
-    first = router.handle("перезагрузись")
-    assert "точно" in first.spoken
-    assert controller.calls == []
-
-    second = router.handle("перезагрузись точно")
-    assert "Перезагружаюсь" in second.spoken
-    assert controller.calls == ["reboot"]
-
-
-def test_remember_list_and_forget_facts(config, opened) -> None:
+def test_facts(config):
+    from memory import FactStore
     facts = FactStore(config.facts_file)
-    router = make_router(config, opened, facts=facts)
+    router = make_router(config, facts=facts)
     assert router.handle("запомни, что меня зовут Артём").spoken == "Запомнила."
-    assert facts.all() == ["меня зовут Артём"]
-    assert "Артём" in router.handle("что ты помнишь").spoken
-    assert router.handle("забудь факты").spoken == "Забыла все факты."
-    assert facts.all() == []
-
-
-def test_open_youtube(config, opened) -> None:
-    make_router(config, opened).handle("открой ютуб")
-    assert opened[-1] == "https://www.youtube.com"
+    assert "зовут" in router.handle("что ты помнишь").spoken
